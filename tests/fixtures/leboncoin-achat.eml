@@ -1,0 +1,20 @@
+From: "Leboncoin" <notifications@leboncoin.fr>
+To: nobody@example.invalid
+Subject: Votre achat est confirmé
+Date: Fri, 14 Mar 2025 11:00:00 +0000
+Content-Type: text/html; charset=UTF-8
+
+<html><head><title>Promotion</title></head><body>
+<img src="https://example.invalid/t.gif" alt="no">
+<p>Transaction n&deg; LBC-81993</p>
+<p>Article : <strong>LEGO L&rsquo;orchid&eacute;e 10311</strong></p>
+<table>
+<tr><td>Prix de l&rsquo;article :</td><td>18,50&nbsp;&euro;</td></tr>
+<tr><td>Frais de livraison :</td><td>2,35 €</td></tr>
+<tr><td>Frais de service :</td><td>1,20 €</td></tr>
+<tr><td>Total :</td><td>22,05 €</td></tr>
+</table>
+<p>Vendeur : Personne fictive</p>
+<p>Contact : example@example.invalid</p>
+<script>fetch('https://example.invalid')</script>
+</body></html>

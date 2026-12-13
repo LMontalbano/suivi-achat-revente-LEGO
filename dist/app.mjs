@@ -1,19 +1,23 @@
-import {cost, status, ageDays, validateAll, csv, makeBackup, readBackup, MAX_BACKUP,
+import {cost, status, ageDays, validateAll, csv, MAX_BACKUP,
   uid, localDate, matches} from './ledger.mjs';
 import {sample} from './seed.mjs';
 import {lastSpace, rememberSpace, readSpace, saveSpace, compressPhoto} from './store.mjs';
 import {icon, btn, esc, money, picturePicker, prettySpace, count, art, shortDate, empty} from './ui.mjs';
 import {mainPage, results} from './views.mjs';
 import * as forms from './forms.mjs';
+import {backupV2,restoreSpace,emptyInbox,detachSale} from './sync/inbox.mjs';
+import {createSyncController} from './sync/controller.mjs';
 
 const $=(selector,root=document)=>root.querySelector(selector);
 const app=$('#app'),sheet=$('#sheet'),toast=$('#toast');
 const defaults=()=>({q:'',platform:'',sort:'new',status:''});
-const state={tab:'home',period:'30d',filters:defaults(),limit:35,space:lastSpace(),revision:0,items:[]};
+const state={tab:'home',period:'30d',filters:defaults(),limit:35,space:lastSpace(),revision:0,items:[],inbox:emptyInbox()};
 let currentId='', draft=null, dirty=false, busy=false, loadingPhoto=false;
 let confirmAction=null, cancelAction=null,toastTimer=0, modalKind='',photoJob=0;
 const get=id=>state.items.find(i=>i.id===id);
 const current=()=>get(currentId);
+const sync=createSyncController({state,sheet,modal:()=>modalKind,isBusy:()=>busy,setBusy,display,
+  confirm,leave,render,save,runMutation,switchTo,showEdit,showSale,download,tell});
 function tell(msg){
   clearTimeout(toastTimer);toast.textContent=msg;toast.classList.add('visible');
   toastTimer=setTimeout(()=>toast.classList.remove('visible'),3500);
@@ -29,7 +33,7 @@ function clearWarning(){
 }
 function render(){
   app.innerHTML=mainPage(state);
-  document.title='Briqéo · '+$('h1',app).textContent;
+  document.title='Briqéo · '+$('h1',app).innerText;
 }
 function navigate(tab,filters={},period=state.period){
   if(sheet.open)close();
@@ -71,17 +75,17 @@ function showDetail(id){
   currentId=i.id;
   display('detail',i.sale?'Détail de la vente':'Fiche article',forms.detail(i));
 }
-function showEdit(i=null,copy=false){
+function showEdit(i=null,copy=false,importing=false){
   draft=i?{...i}:forms.blank();
-  if(copy)draft={...draft,id:uid(),bought:localDate(),reserved:false,listed:[],sale:null,lotId:'',lotName:''};
-  const editing=!!i&&!copy;
+  if(copy)draft={...draft,id:uid(),bought:localDate(),reserved:false,listed:[],listingIds:undefined,sale:null,lotId:'',lotName:''};
+  const editing=!!i&&!copy&&!importing;
   currentId=editing?i.id:'';
-  display('item',editing?'Modifier l’achat':'Nouvel achat',forms.itemForm(draft,editing),editing?'back-detail':'');
+  display('item',editing?'Modifier l’achat':'Nouvel achat',forms.itemForm(draft,editing),importing?'sync-back':editing?'back-detail':'');
   forms.updateItemMath($('#item-form'));
 }
-function showSale(id){
+function showSale(id,suggestion=null){
   const i=get(id);if(!i)return;
-  currentId=i.id;display('sale',i.sale?'Modifier la vente':'Noter la vente',forms.saleForm(i),'back-detail');
+  currentId=i.id;display('sale',i.sale?'Modifier la vente':'Noter la vente',forms.saleForm(i,suggestion),suggestion?'sync-back':'back-detail');
   forms.updateSaleMath($('#sale-form'),i);
 }
 function showListing(id){
@@ -108,14 +112,16 @@ async function runMutation(fn){
   if(busy)return;
   setBusy(true);try{await fn()}catch(e){warn(e)}finally{setBusy(false)}
 }
-async function save(items,msg,after=null){
+async function save(items,msg,after=null,inbox=state.inbox){
   await runMutation(async()=>{
-    const next=await saveSpace(state.space,state.revision,items);Object.assign(state,next);
+    const next=await saveSpace(state.space,state.revision,items,inbox);Object.assign(state,next);
     close();if(after)after();else render();tell(msg);
   });
 }
 function replaceOne(i,msg,after=null){
-  return save(state.items.map(x=>x.id===i.id?i:x),msg,after);
+  const before=get(i.id);
+  const inbox=before?.sale&&before.sale.channel!==i.sale?.channel?detachSale(state.inbox,i.id):state.inbox;
+  return save(state.items.map(x=>x.id===i.id?i:x),msg,after,inbox);
 }
 function doTask(kind){
   if(kind==='ready'){navigate('stock',{status:'ready'});return}
@@ -126,13 +132,14 @@ function doTask(kind){
 async function switchTo(space){
   if(space===state.space){close();return}
   await runMutation(async()=>{
+    sync.stop();
     const next=await readSpace(space);Object.assign(state,next,{space});rememberSpace(space);
     navigate('home',{},'30d');tell(space==='live'?'Mon suivi · Tes données personnelles':'Démo · Données fictives');
   });
 }
-function download(data,type,ext){
+function download(data,type,ext,prefix=''){
   const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
-  a.href=url;a.download='briqeo-'+(state.space==='demo'?'demo':'suivi')+'-'+localDate()+'.'+ext;
+  a.href=url;a.download='briqeo-'+(prefix||(state.space==='demo'?'demo':'suivi'))+'-'+localDate()+'.'+ext;
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
@@ -140,13 +147,13 @@ async function restore(file){
   if(!file)return;
   if(file.size>MAX_BACKUP)throw new Error('Choisis un fichier JSON de moins de 64 Mo.');
   const space=state.space,rev=state.revision;
-  const items=readBackup(await file.text(),space);
+  const {items,inbox,legacy}=restoreSpace(await file.text(),space);
   if(space!==state.space||rev!==state.revision||modalKind!=='settings')return;
   const sold=items.filter(i=>i.sale).length;
   confirm('Restaurer cet espace ?',`<p>Le fichier contient <b>${count(items.length,'fiche')}</b>, dont ${count(sold,'vente')}.</p>
-    <p>Les ${count(state.items.length,'fiche')} de « ${prettySpace(space)} » seront remplacées. L’autre espace restera intact.</p>
+    <p>Les ${count(state.items.length,'fiche')} et le journal des imports de « ${prettySpace(space)} » seront remplacés. ${legacy?'Cette ancienne sauvegarde n’a pas de journal : des notifications pourront revenir.':'Le fichier contient '+count(inbox.entries.length,'opération')+' dans le journal.'} L’autre espace restera intact.</p>
     ${state.items.length?btn('download-json','Sauvegarder d’abord mes fiches actuelles',{cls:'link',ico:'download'}):''}`,
-    'Restaurer',()=>save(items,'Sauvegarde restaurée',()=>navigate('home',{},'all')),true);
+    'Restaurer',()=>{sync.stop();return save(items,'Sauvegarde restaurée',()=>navigate('home',{},'all'),inbox)},true);
 }
 function refreshResults(){
   const el=$('#results');if(!el)return;state.limit=35;el.innerHTML=results(state);
@@ -166,6 +173,7 @@ function previewSplit(form){
     'Diviser le lot',()=>save([...items,...state.items.filter(x=>x.id!==item.id)],'Coût réparti entre les nouvelles fiches',()=>navigate('stock')),true);
 }
 async function handle(act,val,node){
+  if(act==='sync'||act.startsWith('sync-'))return sync.act(act,val);
   const i=get(val);
   switch(act){
     case 'go':navigate(val,{},val==='sales'&&state.tab!=='home'&&state.tab!=='report'?'all':state.period);break;
@@ -180,9 +188,9 @@ async function handle(act,val,node){
     case 'formula':display('formula','Les calculs de Briqéo',forms.formula(),modalKind==='settings'?'back-settings':'');break;
     case 'install':display('install','Sur ton téléphone',forms.install(),'back-settings');break;
     case 'download-csv':download(csv(state.items),'text/csv;charset=utf-8','csv');break;
-    case 'download-json':download(makeBackup(state.items,state.space),'application/json','json');break;
+    case 'download-json':download(backupV2(state.items,state.space,state.inbox),'application/json','json');break;
     case 'import':$('#backup-file').click();break;
-    case 'reset':if(state.space==='demo')confirm('Réinitialiser la démo ?','Les modifications de la démo seront remplacées par les exemples d’origine. Ton suivi personnel reste intact.','Réinitialiser',()=>save(sample(),'Démo réinitialisée',()=>navigate('home',{},'30d')),true);break;
+    case 'reset':if(state.space==='demo')confirm('Réinitialiser la démo ?','Les modifications de la démo seront remplacées par les exemples d’origine. Ton suivi personnel reste intact.','Réinitialiser',()=>save(sample(),'Démo réinitialisée',()=>navigate('home',{},'30d'),emptyInbox()),true);break;
     case 'quick':display('quick','Ajouter',forms.quickAdd());break;
     case 'new':showEdit();break;
     case 'detail':showDetail(val);break;
@@ -197,7 +205,7 @@ async function handle(act,val,node){
     case 'removed':return replaceOne({...i,sale:{...i.sale,remove:[]}},'Rappel retiré');
     case 'delete':confirm('Supprimer cette fiche ?',`<p>« ${esc(i.name)} » et ${i.sale?'sa vente':'ses informations d’achat'} seront supprimées de cet espace. Cette action est définitive.</p>`,'Supprimer',()=>save(state.items.filter(x=>x.id!==val),'Fiche supprimée'),true);break;
     case 'cancel-sale':confirm('Annuler cette vente ?',`« ${esc(i.name)} » reviendra dans le stock, sans annonce active. Cette vente sera retirée du bilan.`,'Remettre en stock',
-      ()=>replaceOne({...i,sale:null,reserved:false,listed:[]},'Article remis en stock',()=>navigate('stock')),true);break;
+      ()=>replaceOne({...i,sale:null,reserved:false,listed:[],listingIds:undefined},'Article remis en stock',()=>navigate('stock')),true);break;
     case 'task':doTask(val);break;
     case 'stock-filter':navigate('stock',{status:val});break;
     case 'channel-report':navigate('sales',{platform:val});break;
@@ -228,12 +236,15 @@ document.addEventListener('submit',async e=>{
   try{
     if(loadingPhoto)throw new Error('Patiente un instant : photo en cours de traitement.');
     const form=e.target;
+    if(form.id.startsWith('sync-'))return await sync.submit(form);
     if(form.id==='item-form'){
       const i=forms.readItem(form,draft,draft.art,draft.photo);
+      if(form.dataset.proposal)return await sync.commit(form,i);
       if(currentId)await replaceOne(i,'Achat modifié');
       else await save([i,...state.items],'Achat ajouté au stock',()=>navigate('stock'));
     }else if(form.id==='sale-form'){
       const i=forms.readSale(form,current());
+      if(form.dataset.proposal)return await sync.commit(form,i);
       const msg=i.sale.remove.length?'Vente notée · Pense à retirer l’autre annonce':'Vente enregistrée';
       await replaceOne(i,msg,()=>navigate('sales',{},'all'));
     }else if(form.id==='listing-form'){
@@ -245,6 +256,11 @@ document.addEventListener('input',e=>{
   const n=e.target;
   if(n.name==='q'){state.filters.q=n.value;refreshResults()}
   else if(n.name==='pick')$('#pick-rows').innerHTML=pickRows(n.value);
+  else if(n.name==='sync-search')sync.search(n.value);
+  if(n.name==='listed'&&n.form?.id==='listing-form'){
+    const field=[...n.form.querySelectorAll('[data-listing]')].find(x=>x.dataset.listing===n.value);
+    if(field)field.hidden=!n.checked;
+  }
   if(n.form&&sheet.contains(n.form)){
     dirty=true;clearWarning();
     if(n.form.id==='item-form')forms.updateItemMath(n.form);
@@ -258,6 +274,7 @@ document.addEventListener('change',async e=>{
     if(n.name==='period'){state.period=n.value;state.limit=35;render()}
     if(['platform','sort'].includes(n.name)){state.filters[n.name]=n.value;refreshResults()}
     if(n.name==='art'&&draft){draft.art=n.value;$('[data-preview]').innerHTML=art(draft,'large');dirty=true}
+    if(n.id==='sync-files'&&n.files[0])return await sync.files(n);
     if(n.id==='backup-file'&&n.files[0]){const file=n.files[0];n.value='';await restore(file)}
     if(n.name==='photo'&&n.files[0]&&draft){
       const job=++photoJob,target=draft;loadingPhoto=true;

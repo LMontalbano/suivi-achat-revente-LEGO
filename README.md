@@ -1,6 +1,6 @@
 # Briqéo
 
-Application web mobile pour suivre l’achat et la revente de sets, de lots et de pièces LEGO. Elle est utilisable aussi sur ordinateur. Les annonces, frais et ventes sont saisis manuellement : aucun identifiant de place de marché n’est demandé.
+Application web mobile pour suivre l’achat et la revente de sets, de lots et de pièces LEGO. Elle est utilisable aussi sur ordinateur. La saisie manuelle reste disponible. La synchronisation propose aussi de préremplir des achats, ventes et suivis à partir des notifications Vinted et Leboncoin en français. Aucune connexion directe aux comptes de ces plateformes.
 
 ## Essayer en deux minutes
 
@@ -11,6 +11,20 @@ Au premier démarrage, l’espace **Démo** contient **22 fiches fictives** : 9 
 3. Confirmer : la fiche quitte le stock. Sur l’accueil, un rappel indique qu’il faut retirer l’annonce Leboncoin. Cette action est manuelle ; valider ensuite le rappel et le suivi de l’envoi.
 4. Dans **Stock**, ouvrir **Vrac Classic • 2,5 kg**, puis **Diviser ce lot en plusieurs articles**. Saisir deux noms et des poids de 1 et 2 : 28 € deviennent **9,33 € + 18,67 €**. Le coût total du stock ne change pas.
 5. Le sélecteur **Démo** permet de réinitialiser les exemples ou d’ouvrir **Mon suivi**, vide au départ. Les deux espaces sont distincts et les données de l’un ne remplacent jamais celles de l’autre.
+
+## Essayer la synchronisation
+
+Dans une **Démo** neuve, ouvrir **Synchronisation → Simuler 5 notifications**. Deux propositions apparaissent : un achat Leboncoin à 22,05 € frais compris et la vente Vinted du train. Le suivi du colis a été regroupé, un doublon et une offre sont écartés. Le bilan ne change pas encore.
+
+Ouvrir la vente, choisir **Train de marchandises → Associer**, vérifier la date, ajouter 1,55 € de port vendeur et confirmer : **30,00 € de bénéfice**. Puis choisir **Simuler l’encaissement du train** et accepter la mise à jour. La vente ne compte qu’une fois. Réinitialiser la démo si le train a déjà été vendu dans l’exercice précédent.
+
+Dans **Mon suivi → Synchronisation** :
+
+- **Importer sans connexion** : coller un récapitulatif ou ouvrir des fichiers EML, TXT ou CSV au format Briqéo. Cette voie ne requiert aucun accès à la boîte mail.
+- **Configurer Gmail** : après configuration d’un client OAuth Web et consentement, relever automatiquement les notifications pertinentes pendant la session, uniquement page visible. Le droit accordé permet la lecture de **toute la boîte**, pas seulement des deux expéditeurs. Pas de renouvellement silencieux, de service en arrière-plan ni de mot de passe demandé par Briqéo.
+- Dans les deux cas, vérifier la transaction dans l’application d’origine avant de valider la fiche. Un e-mail n’est pas une preuve de paiement. La saisie des coûts absents et la vérification des doublons ambigus restent à faire.
+
+[Guide de configuration, confidentialité, modèle CSV, limites et comparaison des intégrations](docs/synchronisation.md).
 
 ## Utilisation
 
@@ -52,7 +66,9 @@ node --test tests/*.test.mjs
 
 - `dist/ledger.mjs` : montants, calculs, lots, validation et exports.
 - `dist/seed.mjs` : données fictives datées.
-- `dist/store.mjs` : IndexedDB et photos.
+- `dist/store.mjs` : IndexedDB, écritures atomiques des fiches et du journal, photos.
+- `dist/sync/` : interprétation locale des notifications, rapprochement, suivi, interface et connecteur Gmail facultatif.
+- `tests/fixtures/` : e-mails et extraits synthétiques uniquement, sans données client.
 - `dist/views.mjs`, `forms.mjs`, `ui.mjs`, `app.mjs` : interface et événements.
 - `dist/assets/` : icônes et rendus 3D. Le script optionnel `tools/illustrations.py` permet de générer les miniatures avec Blender 4.3 ; les fichiers prêts à utiliser sont inclus.
 - `dist/fonts/` : DM Sans, licence SIL OFL incluse.

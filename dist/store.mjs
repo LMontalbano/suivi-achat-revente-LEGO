@@ -1,5 +1,6 @@
 import {validateAll, MAX_BACKUP} from './ledger.mjs';
 import {sample} from './seed.mjs';
+import {emptyInbox,validateInbox} from './sync/inbox.mjs';
 let db;
 function openDatabase(){
   if(db)return Promise.resolve(db);
@@ -18,27 +19,32 @@ export async function readSpace(space){
     let next;
     req.onsuccess=()=>{
       next=req.result;
-      if(!next){next={revision:1,items:space==='demo'?sample():[]};store.add(next,space)}
+      if(!next){next={revision:1,items:space==='demo'?sample():[],inbox:emptyInbox()};store.add(next,space)}
+      next.inbox??=emptyInbox(); // Existing v1 databases need no destructive migration.
     };
     tx.onabort=()=>reject(tx.error);
     tx.oncomplete=()=>resolve(next);
   });
 }
-export async function saveSpace(space,revision,items){
-  const valid=validateAll(items);
-  if(new Blob([JSON.stringify(valid,null,2)]).size>MAX_BACKUP-8192)throw new Error('Cet espace atteint la limite de sauvegarde. Réduis le nombre de photos avant d’ajouter des données.');
+export async function saveSpace(space,revision,items,inbox,signal){
+  signal?.throwIfAborted();
+  const valid=validateAll(items),journal=validateInbox(inbox,space);
+  if(new Blob([JSON.stringify({items:valid,inbox:journal},null,2)]).size>MAX_BACKUP-8192)throw new Error('Cet espace atteint la limite de sauvegarde. Réduis le nombre de photos avant d’ajouter des données.');
   const database=await openDatabase();
   return new Promise((resolve,reject)=>{
     const tx=database.transaction('spaces','readwrite'),store=tx.objectStore('spaces');
     let conflict=false;
     const req=store.get(space);
-    const next={revision:revision+1,items:valid};
+    const next={revision:revision+1,items:valid,inbox:journal};
+    const stop=()=>{try{tx.abort()}catch{/* Already committed. */}};
+    if(signal?.aborted)stop();else signal?.addEventListener('abort',stop,{once:true});
+    const clear=()=>signal?.removeEventListener('abort',stop);
     req.onsuccess=()=>{
       if(req.result?.revision!==revision){conflict=true;tx.abort();return}
       store.put(next,space);
     };
-    tx.onabort=()=>reject(new Error(conflict?'Les données ont changé dans un autre onglet. Recharge la page avant de continuer.':'Enregistrement impossible. Vérifie l’espace libre et les autorisations du navigateur.'));
-    tx.oncomplete=()=>resolve(next);
+    tx.onabort=()=>{clear();reject(new Error(conflict?'Les données ont changé dans un autre onglet. Recharge la page avant de continuer.':'Enregistrement impossible. Vérifie l’espace libre et les autorisations du navigateur.'))};
+    tx.oncomplete=()=>{clear();resolve(next)};
   });
 }
 export function lastSpace(){

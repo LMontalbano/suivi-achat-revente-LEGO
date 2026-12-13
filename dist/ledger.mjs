@@ -90,6 +90,15 @@ export function validateItem(i,today=localDate()){
     place:string(i.place,80),note:string(i.note,1200),lotName:string(i.lotName,100),lotId:i.lotId?id(i.lotId):'',
     photo:'',sale:null};
   check(Boolean(r.lotId)===Boolean(r.lotName),'Lot incomplet.');
+  if(i.listingIds!==undefined){
+    check(i.listingIds&&typeof i.listingIds==='object'&&!Array.isArray(i.listingIds),'Numéros d’annonce incorrects.');
+    const ids={};
+    for(const [platform,value] of Object.entries(i.listingIds)){
+      check(['Vinted','Leboncoin'].includes(platform)&&typeof value==='string'&&/^\d{4,24}$/.test(value),'Le numéro d’annonce comporte 4 à 24 chiffres.');
+      if(r.listed.includes(platform))ids[platform]=value;
+    }
+    if(Object.keys(ids).length)r.listingIds=ids;
+  }
   if(i.photo){
     check(typeof i.photo==='string'&&i.photo.length<=350000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(i.photo),'Photo non reconnue ou trop volumineuse.');
     r.photo=i.photo;
@@ -149,7 +158,7 @@ export function splitLot(item,rows){
   }
   return rows.map(({name,ref,art},k)=>({...item,id:uid(),name,ref,art:art||'lot',photo:'',type:'Set',
     lotName:item.name,lotId:item.id,buy:quota[0][k],incoming:quota[1][k],extra:quota[2][k],target:null,
-    listed:[],reserved:false,sale:null}));
+    listed:[],listingIds:undefined,reserved:false,sale:null}));
 }
 export function makeBackup(items,space){
   check(['demo','live'].includes(space));
