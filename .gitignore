@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+.vscode/
+.idea/
+.coverage/
+*.log
+*.tar.gz
+*.zip
+__pycache__/
