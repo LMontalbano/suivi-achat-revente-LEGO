@@ -2,6 +2,8 @@ import {STATUS, STAGES, PERIODS, CHANNELS, ageDays, addDays, periodStart, localD
   summary, cost, status, profit, matches} from './ledger.mjs';
 import {art, icon, esc, money, signed, rising, pct, fullDate, shortDate, count, btn, icoBtn, channel, badge, select, empty, prettySpace} from './ui.mjs';
 
+import {waiting} from './sync/inbox.mjs';
+
 const sections={home:['home','Accueil'],stock:['box','Stock'],sales:['tag','Ventes'],report:['bars','Bilan']};
 const titleFor={home:'Vue d’ensemble',stock:'Mon stock',sales:'Mes ventes',report:'Mon bilan'};
 export const addBtn=()=>btn('new','Ajouter un achat',{ico:'add',cls:'btn primary'});
@@ -10,13 +12,15 @@ function navItem(key,active){
   const [ico,name]=sections[key];
   return btn('go',`<span>${name}</span>`,{ico,val:key,cls:'nav-item'+(key===active?' active':''),attrs:key===active?'aria-current="page"':'',size:21});
 }
-function header({tab,space}){
+function header({tab,space,inbox}){
+  const alerts=waiting(inbox).length;
   return `<a href="#main" class="skip">Accéder au contenu</a>
     <header class="topbar"><div class="wrap top-inner">
       ${btn('go','<img src="./assets/mark.svg" alt="" width="39" height="39">Briqéo',{val:'home',cls:'brand',title:'Briqéo, accueil'})}
       <nav class="tabs desktop" aria-label="Navigation principale">${Object.keys(sections).map(k=>navItem(k,tab)).join('')}</nav>
       <div class="top-actions">
         ${btn('spaces',esc(prettySpace(space))+icon('down',15),{ico:space==='demo'?'flask':'user',size:16,cls:'space-select '+space,title:space==='demo'?'Démo · Données fictives, changer d’espace':'Mon suivi · Changer d’espace'})}
+        ${btn('sync',alerts?' <span class="sync-dot">'+(alerts>99?'99+':alerts)+'</span>':'',{ico:'sync',title:'Synchronisation'+(alerts?' · '+alerts+' à vérifier':''),cls:'icon-btn sync-top'})}
         ${icoBtn('settings','settings','Réglages et sauvegardes')}
         <div class="desktop add-top">${addBtn()}</div>
       </div>
@@ -47,7 +51,9 @@ function dashboard(s,items,state){
     const subtitle=desc||(list.length===1?esc(list[0].name):count(list.length,'article'));
     return btn('task',`<span class="task-ico ${tone}">${icon(ico,21)}</span><span class="task-text"><b>${title}</b><small>${subtitle}</small></span>${icon('right',17)}`,{cls:'task',val:kind});
   }
+  const journal=waiting(state.inbox);
   const tasks=[
+    journal.length?btn('sync',`<span class="task-ico blue">${icon('sync',21)}</span><span class="task-text"><b>${count(journal.length,'transaction')} à vérifier</b><small>Vérifier les propositions de suivi</small></span>${icon('right',17)}`,{cls:'task'}):'',
     task('truck','blue',count(ship.length,'colis à expédier','colis à expédier'),ship,'ship'),
     task('unlink','orange',count(pending.reduce((n,i)=>n+i.sale.remove.length,0),'annonce à retirer','annonces à retirer'),pending,'remove',
       pending.length===1?esc(pending[0].sale.remove.join(' et '))+' · '+esc(pending[0].name):'Après une vente sur un autre site'),
@@ -73,7 +79,8 @@ function dashboard(s,items,state){
         ${s.sales.length?`<div class="rows">${s.sales.slice(0,5).map(i=>row(i,'latest')).join('')}</div>`:empty('Aucune vente sur la période',s.stock.length?'Choisis un article de ton stock pour enregistrer son prix de vente.':'Enregistre un premier achat pour suivre sa revente.',s.stock.length?sellBtn():addBtn())}
       </section>
       <section class="card tasks">
-        <div class="card-head"><h2>À traiter</h2>${tasks.length?`<span class="counter">${tasks.length}</span>`:''}</div>
+        <div class="card-head"><h2>À traiter</h2>${tasks.length?`<span class="counter">${tasks.length}</span>`:''}
+          ${!journal.length?btn('sync','Synchronisation',{ico:'sync',cls:'link sync-entry',title:'Synchronisation des notifications'}):''}</div>
         ${tasks.length?`<div class="task-list">${tasks.join('')}</div>`:`<div class="calm">${icon('confirm',28)}<b>Tout est à jour</b><span>Les prochains rappels apparaîtront ici.</span></div>`}
         <div class="quick-desktop">${s.stock.length?sellBtn():addBtn()}</div>
       </section>

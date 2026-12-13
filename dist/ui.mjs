@@ -1,5 +1,7 @@
 import {ART, STAGES, STATUS, status, localDate, ageDays} from './ledger.mjs';
 const paths={
+  sync:'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+  mail:'M3 5h18v14H3zM3 6l9 7 9-7',
   home:'M3 10.1 12 3l9 7.1V20a1 1 0 0 1-1 1h-5V14H9v7H4a1 1 0 0 1-1-1Z',
   box:'M12 2 2.8 7v10l9.2 5 9.2-5V7L12 2Zm0 10 9.2-5M12 12 2.8 7M12 12v10m-5-17.3 9.2 5.1V13',
   tag:'M3 11V4a1 1 0 0 1 1-1h7L21 13a1.7 1.7 0 0 1 0 2.4l-5.6 5.6a1.7 1.7 0 0 1-2.4 0ZM8 7.8a.7.7 0 1 1-1.4 0 .7.7 0 1 1 1.4 0Z',

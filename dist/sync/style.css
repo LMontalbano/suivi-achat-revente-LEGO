@@ -1,0 +1,89 @@
+/* Compact, self-contained inbox inside the shared sheet. */
+.sync-top{position:relative}
+.sync-dot{position:absolute;top:-2px;right:-4px;display:grid;place-items:center;min-width:20px;min-height:20px;padding:2px 4px;color:#fff;background:var(--primary);border-radius:20px;font-size:.75rem;font-weight:700}
+.listing-ids{padding-top:10px;overflow-wrap:anywhere}
+.sync-body,.sync-stack,.sync-list,.sync-sources,.gmail-state,.sync-summary,.sync-card-text,.sync-empty{display:flex;flex-direction:column;gap:14px}
+.sync-body>*{flex-shrink:0;min-width:0}
+.sync-body{overflow-wrap:anywhere}
+.sync-body>.notice+*,.sync-body>*+.notice{margin-top:0}
+.sync-body h3{line-height:1.35}
+.sync-body details{color:#41536d;line-height:1.55;font-size:.94rem}
+.sync-body summary{font-weight:700;color:var(--primary);cursor:pointer}
+.sync-body ol{padding-left:22px;margin-bottom:0}
+.sync-body li+li{margin-top:8px}
+.sync-body code{font-size:.875rem;user-select:all;line-height:1.6}
+.sync-body .link{text-align:center}
+.sync-body textarea{resize:vertical;min-height:130px}
+.sync-demo,.gmail-state,.sync-summary{background:#edf3ff;border-radius:17px;padding:16px;color:#213966}
+.sync-demo{display:grid;grid-template-columns:42px minmax(0,1fr);gap:14px;align-items:start}
+.sync-demo p,.gmail-state p{margin-top:4px;line-height:1.5;font-size:.94rem}
+.sync-demo-symbol{display:grid;place-items:center;width:42px;height:42px;color:var(--primary);background:white;border-radius:13px}
+.sync-demo .btn{grid-column:1/-1}
+.sync-demo .btn.secondary{margin-top:-6px}
+.sync-sources{gap:0;border-bottom:1px solid var(--line);margin-top:-10px}
+.sync-sources .option-list+.option-list{border-top:1px solid var(--line)}
+.sync-sources .task-text small{line-height:1.35}
+.sync-sources .gmail-state{margin-top:10px}
+.gmail-state{gap:8px}
+.gmail-state .link{min-height:32px}
+.sync-actions,.sync-headline,.sync-rule,.sync-type,.sync-card,.sync-check{display:flex;align-items:center;gap:10px}
+.sync-actions{flex-wrap:wrap}
+.sync-actions .btn{flex:auto;background:white;font-size:.905rem;min-height:44px;padding:8px}
+.sync-empty{align-items:center;text-align:center;gap:7px;border-radius:15px;padding:19px 16px;background:#f5f7fb}
+.sync-empty p,.sync-empty svg{color:var(--muted)}
+.sync-empty p{font-size:.91rem;max-width:310px}
+.sync-headline{justify-content:space-between}
+.sync-headline h3{display:flex;gap:9px;align-items:center}
+.sync-headline+.fine{margin-top:-7px}
+.sync-activity{display:grid;gap:3px;font-size:.89rem}
+.sync-caution{border-top:1px solid var(--line);padding-top:15px}
+.sync-list{gap:10px}
+.sync-card{width:100%;text-align:left;justify-content:space-between;padding:15px;border:1px solid #dfe6f3;box-shadow:0 2px 3px #16254a06;border-radius:14px}
+.sync-card>svg{color:#7b8ba8}
+.sync-card-text{gap:6px;min-width:0}
+.sync-card-text strong{font-size:1.02rem;line-height:1.34}
+.sync-type{font-size:.875rem;color:#425678;flex-wrap:wrap}
+.sync-summary{gap:8px;background:#f5f7fc}
+.sync-summary .ledger-lines>div{padding-block:3px;font-size:.94rem}
+.sync-summary .ledger-lines b{max-width:60%;text-align:right}
+.sync-target{font-size:.875rem;color:var(--primary);font-weight:700;max-width:84px;text-align:right}
+.sync-pick{gap:9px;min-height:75px}
+.sync-pick .art{width:48px;height:48px}
+.sync-pick .row-copy{gap:2px}
+.sync-pick .row-copy b,.sync-pick .row-copy small{white-space:normal;overflow-wrap:anywhere}
+.sync-pick .row-copy small{font-size:.84rem}
+.sync-check{color:#3a4e71;align-items:flex-start;font-size:.9rem;font-weight:700;line-height:1.5;padding:12px;background:#eef3ff;margin-top:16px;border-radius:12px}
+.sync-check input{flex-shrink:0;margin-top:2px}
+.sync-rule{color:var(--muted);font-size:.93rem}
+.sync-rule::before,.sync-rule::after{content:'';flex:1;background:var(--line);height:1px}
+@media(min-width:860px) and (max-width:1000px){
+  .tabs .nav-item{padding-inline:7px}
+  .tabs .nav-item svg{display:none}
+  .top-actions{gap:2px}
+  .add-top .btn{padding-inline:10px}
+}
+@media(max-width:420px){
+  .sync-demo{grid-template-columns:minmax(0,1fr)}
+  .sync-demo-symbol{display:none}
+  .sync-pick .art{width:39px;height:39px}
+  .sync-pick .sync-target{max-width:72px}
+  .sync-body{gap:12px}
+}
+@media(max-width:374px){
+  .top-inner,.top-actions{gap:1px}
+  .top-actions{margin-left:0}
+  .top-actions .icon-btn{width:37px}
+  .brand{font-size:1.32rem;gap:3px}
+  .brand img{width:29px;height:29px}
+  .space-select{padding-inline:8px;gap:4px}
+  .space-select>svg:first-child{display:none}
+  .sync-summary{padding:12px}
+  .sync-summary .ledger-lines>div{font-size:.875rem;gap:6px}
+  .sync-headline{gap:5px}
+  .sync-headline .link{font-size:.84rem}
+  .sync-pick .art{display:none}
+}
+
+.sync-entry{margin-left:auto;min-height:36px;font-size:.925rem}
+@media(max-width:390px){.sync-entry svg{display:none}.sync-entry{font-size:.875rem}}
+@media(max-width:330px){.tasks .card-head{gap:7px}.sync-entry{font-size:.82rem}}

@@ -3,6 +3,8 @@ import {ART, STAGES, TYPES, ORIGINS, CONDITIONS, CHANNELS, localDate, cost, prof
 import {btn, icoBtn, art, icon, esc, money, decimal, fullDate, signed, rising, badge,
   channel, select, picturePicker, articleHeader, prettySpace, count} from './ui.mjs';
 
+import {listingNumber} from './sync/listings.mjs';
+
 export const primary=(act,label,val='',ico='')=>btn(act,label,{val,ico,cls:'btn primary'});
 export const secondary=(act,label,val='',ico='')=>btn(act,label,{val,ico,cls:'btn secondary'});
 const submit=label=>`<button type="submit" class="btn primary">${label}</button>`;
@@ -22,7 +24,7 @@ export function modal(title,body,space,back=''){
     ${body}<div class="sheet-error" aria-live="assertive" hidden></div>`;
 }
 export function quickAdd(){
-  return `<div class="sheet-body option-list">${actionRow('new','Ajouter un achat','Set, lot, figurines ou pièces','add')}${actionRow('pick-sale','Noter une vente','Choisir un article en stock','tag')}</div>`;
+  return `<div class="sheet-body option-list">${actionRow('new','Ajouter un achat','Set, lot, figurines ou pièces','add')}${actionRow('pick-sale','Noter une vente','Choisir un article en stock','tag')}${actionRow('sync','Synchronisation','Vinted et Leboncoin','sync')}</div>`;
 }
 export function blank(){
   return {id:uid(),name:'',ref:'',type:'Set',condition:'Occasion complète',art:'lot',photo:'',bought:localDate(),source:'Vinted',buy:null,incoming:0,extra:0,target:null,reserved:false,listed:[],place:'',note:'',lotName:'',lotId:'',sale:null};
@@ -84,6 +86,7 @@ export function detail(i){
     ${articleHeader(i)}
     <div class="tagline">${badge(i)} ${s?channel(s.channel):i.listed.map(channel).join(' ')}</div>
     ${s?.remove.length?`<div class="notice warm"><b>Annonce à retirer sur ${s.remove.join(' et ')}</b><p>Retire-la sur la plateforme pour éviter une deuxième vente, puis confirme ici.</p>${btn('removed','C’est fait',{cls:'link',val:i.id,ico:'check'})}</div>`:''}
+    ${i.listingIds?`<p class="fine listing-ids">${Object.entries(i.listingIds).map(([k,v])=>esc(k)+' n° '+esc(v)).join(' · ')}</p>`:''}
     ${statusControls}
     ${s?section('Vente du '+fullDate(s.date),`<div class="ledger-lines">${labeledPrice('Prix de vente',gross)}${labeledPrice('Coût de l’article',-cost(i)||0)}${labeledPrice('Frais de vente',-s.fees||0)}${labeledPrice('Port et emballage',-s.shipping||0)}
       <div class="net-line"><strong>Bénéfice net</strong><strong class="${rising(net)}">${signed(net)}</strong></div></div>`)
@@ -101,8 +104,8 @@ export function detail(i){
   </div>`;
   return display+foot(s?secondary('sale','Modifier la vente',i.id,'edit'):secondary('edit','Modifier',i.id,'edit')+primary('sale','Noter la vente',i.id,'tag'));
 }
-export function saleForm(i){
-  const s=i.sale||{date:localDate(),price:i.target,channel:i.listed[0]||'Vinted',fees:0,shipping:0,stage:'ship'};
+export function saleForm(i,suggestion=null){
+  const s=suggestion||i.sale||{date:localDate(),price:i.target,channel:i.listed[0]||'Vinted',fees:0,shipping:0,stage:'ship'};
   return `<form id="sale-form" class="sheet-form"><div class="sheet-body">
     ${articleHeader(i)}
     ${section('Vente',
@@ -132,12 +135,20 @@ export function listingForm(i){
   return `<form id="listing-form" class="sheet-form"><div class="sheet-body">${articleHeader(i)}
     ${section('Mettre à jour mon suivi',price('Prix visé','target',i.target)+`<fieldset class="check-group"><legend>Annonces déjà en ligne</legend>
      <div class="checks">${CHANNELS.map(c=>`<label class="check-pill"><input name="listed" type="checkbox" value="${c}" ${i.listed.includes(c)?'checked':''}>${c}</label>`).join('')}</div>
-     <p class="fine">Coche uniquement les sites où l’article est déjà publié. Briqéo ne modifie pas les annonces.</p></fieldset>`)}
+     <p class="fine">Coche uniquement les sites où l’article est déjà publié. Briqéo ne modifie pas les annonces.</p></fieldset>
+     ${CHANNELS.slice(0,2).map(c=>`<label class="field" data-listing="${c}" ${i.listed.includes(c)?'':'hidden'}><span>N° de l’annonce ${c} (facultatif)</span>${input('listing-'+c,i.listingIds?.[c]||'','inputmode="url" maxlength="2048" placeholder="Numéro ou lien de l’annonce"')}<small>Seul le numéro est conservé. Le lien n’est pas ouvert.</small></label>`).join('')}`)}
      </div>${foot(submit('Enregistrer'))}</form>`;
 }
 export function readListing(form,item){
   const data=new FormData(form);
-  return {...item,listed:data.getAll('listed'),target:String(data.get('target')).trim()?formCents(form,'target'):null};
+  const listed=data.getAll('listed');
+  const listingIds=Object.fromEntries(CHANNELS.slice(0,2).filter(c=>listed.includes(c)&&data.get('listing-'+c)?.trim())
+    .map(c=>{
+      const number=listingNumber(c,data.get('listing-'+c));
+      if(!number)throw new Error('Numéro ou lien '+c+' invalide. Copie le lien complet ou saisis 4 à 24 chiffres.');
+      return [c,number];
+    }));
+  return {...item,listed,listingIds,target:String(data.get('target')).trim()?formCents(form,'target'):null};
 }
 export function splitForm(item){
   return `<form id="split-form" class="sheet-form">
@@ -184,14 +195,15 @@ export function settings(space,items){
   return `<div class="sheet-body"><p class="notice"><b>${prettySpace(space)} · ${count(items.length,'fiche')}</b><br>Les données restent dans ce navigateur. Sauvegarde-les avant de changer de téléphone ou d’effacer les données du site.</p>
     <div class="option-list">
       ${actionRow('spaces','Changer d’espace','Démo ou suivi personnel','user')}
-      ${actionRow('download-json','Sauvegarder en JSON','Toutes les fiches et les photos de cet espace','download')}
+      ${actionRow('sync','Synchronisation','Notifications et historique des imports','sync')}
+      ${actionRow('download-json','Sauvegarder en JSON','Fiches, photos et propositions de cet espace','download')}
       ${actionRow('import','Restaurer une sauvegarde','Sélectionner un fichier JSON de ce même espace','upload')}
       <input id="backup-file" type="file" accept=".json,application/json" hidden>
       ${actionRow('download-csv','Exporter pour un tableur','Fichier CSV de cet espace, sans les photos','bars')}
       ${actionRow('formula','Comprendre les calculs','Bénéfice, marge et coût du stock','euro')}
       ${actionRow('install','Ajouter à l’écran d’accueil','Mode d’emploi sur iPhone et Android','phone')}
     </div>
-    <p class="fine">Briqéo est un outil indépendant, non affilié à LEGO, Vinted ou Leboncoin. Aucune connexion à ces services. Les prix de démonstration sont fictifs, les illustrations indicatives.</p></div>`;
+    <p class="fine">Briqéo est un outil indépendant, non affilié à LEGO, Vinted ou Leboncoin. Aucune connexion directe aux places de marché. Les prix de démonstration sont fictifs, les illustrations indicatives.</p></div>`;
 }
 export const formula=()=>`<div class="sheet-body explanatory">
   <h3>Coût d’un article</h3><p>Prix d’achat + port et protection à l’achat + dépenses complémentaires. Le stock immobilisé est la somme de ces coûts pour tous les articles non vendus, réservations incluses.</p>
@@ -202,7 +214,7 @@ export const formula=()=>`<div class="sheet-body explanatory">
 export const install=()=>`<div class="sheet-body explanatory">
   <h3>Sur Android</h3><p>Ouvre ce lien dans Chrome. Dans le menu ⋮, choisis « Ajouter à l’écran d’accueil », puis accepte la création du raccourci ou l’installation proposée.</p>
   <h3>Sur iPhone</h3><p>Dans Safari, utilise « Partager », puis « Sur l’écran d’accueil ». Si l’option est proposée, active l’ouverture comme app web.</p>
-  <p class="notice">C’est une application web. L’option dépend du navigateur et l’accès peut nécessiter une connexion Internet. Les données ne sont pas synchronisées. Si ton espace installé est vide, transfère ton suivi via la sauvegarde JSON.</p></div>`;
+  <p class="notice">C’est une application web. L’option dépend du navigateur et l’accès peut nécessiter une connexion Internet. Les fiches ne sont pas synchronisées entre appareils. Si ton espace installé est vide, transfère ton suivi via la sauvegarde JSON.</p></div>`;
 export function ask(body,accept,danger=false,secondaryText='Annuler'){
   return `<div class="sheet-body"><div class="confirm-text">${body}</div></div>${foot(secondary('no',secondaryText)+btn('yes',accept,{cls:'btn '+(danger?'destructive':'primary')}))}`;
 }

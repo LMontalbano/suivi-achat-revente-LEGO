@@ -1,0 +1,34 @@
+From: Vinted <notification@vinted.fr>
+To: test@example.invalid
+Subject: =?UTF-8?Q?Tu_as_vendu_un_article_=21?=
+Date: Thu, 13 Mar 2025 12:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="case1"
+
+--case1
+Content-Type: multipart/alternative; boundary="alt"
+
+--alt
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Commande n=C2=B0 VT-12345
+Article : Train de marchandises
+R=C3=A9f=C3=A9rence : 60336
+Prix de vente : 104,00 =E2=82=AC
+Port pay=C3=A9 par l=E2=80=99acheteur : 6,90 =E2=82=AC
+Total : 110,90 =E2=82=AC
+Acheteur : Personne fictive
+Contact : test@example.invalid
+--alt
+Content-Type: text/html; charset=UTF-8
+
+<script>Fake!</script><p>Prix de vente : 999 €</p>
+--alt--
+--case1
+Content-Type: text/plain; name="note.txt"
+Content-Disposition: attachment; filename="note.txt"
+
+Article : ignore-moi
+Prix de vente : 99,00 €
+--case1--
