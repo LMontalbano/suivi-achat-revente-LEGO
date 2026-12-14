@@ -1,14 +1,16 @@
-import {STATUS, STAGES, PERIODS, CHANNELS, ageDays, addDays, periodStart, localDate,
+import {STATUS, STAGES, PERIODS, ORIGINS, TYPES, CHANNELS, ageDays, addDays, periodStart, localDate,
   summary, cost, status, profit, matches} from './ledger.mjs';
 import {art, icon, esc, money, signed, rising, pct, fullDate, shortDate, count, btn, icoBtn, channel, badge, select, empty, prettySpace} from './ui.mjs';
 
 import {waiting} from './sync/inbox.mjs';
+import {extraExamples} from './seed.mjs';
 
 const sections={home:['home','Accueil'],stock:['box','Stock'],sales:['tag','Ventes'],report:['bars','Bilan']};
-const titleFor={home:'Vue d’ensemble',stock:'Mon stock',sales:'Mes ventes',report:'Mon bilan'};
+const titleFor={home:'Vue d’ensemble',stock:'Mon stock',collection:'Ma collection',sales:'Mes ventes',report:'Mon bilan'};
 export const addBtn=()=>btn('new','Ajouter un achat',{ico:'add',cls:'btn primary'});
 export const sellBtn=()=>btn('pick-sale','Noter une vente',{ico:'tag',cls:'btn secondary'});
 function navItem(key,active){
+  if(active==='collection')active='stock';
   const [ico,name]=sections[key];
   return btn('go',`<span>${name}</span>`,{ico,val:key,cls:'nav-item'+(key===active?' active':''),attrs:key===active?'aria-current="page"':'',size:21});
 }
@@ -29,15 +31,16 @@ function header({tab,space,inbox}){
       ${btn('quick','',{ico:'add',size:28,cls:'plus',title:'Ajouter un achat ou noter une vente'})}
       ${navItem('sales',tab)}${navItem('report',tab)}</nav>`;
 }
-function period(periodKey){
-  return `<span class="period">${icon('calendar',18)}${select('period',PERIODS,periodKey,'Période des ventes')}</span>`;
+function period(periodKey,report=false){
+  return `<span class="period">${icon('calendar',18)}${select('period',PERIODS,periodKey,report?'Période des achats et des ventes':'Période des ventes')}</span>`;
 }
 export function mainPage(state){
   const {tab,space,period:scope,items}=state, s=summary(items,scope);
-  const area=tab==='home'?dashboard(s,items,state):tab==='report'?report(s,scope):directory(state);
+  const inventory=tab==='stock'||tab==='collection';
+  const area=tab==='home'?dashboard(s,items,state):tab==='report'?report(s,scope):directory(state,s);
   return header(state)+`<main class="wrap main" id="main">
     <div class="page-head"><h1>${tab==='home'?'<span class="full-title">Vue d’ensemble</span><span class="tiny-title">Accueil</span>':titleFor[tab]}</h1>
-      ${tab==='stock'?btn('new','Achat',{ico:'add',cls:'btn primary mobile sm'}):period(scope)}
+      ${inventory?btn('new','Achat',{ico:'add',cls:'btn primary mobile sm'}):period(scope,tab==='report')}
     </div>
     ${area}
     ${space==='demo'?`<aside class="demo-hint">${icon('flask',18)}<div><strong>Données fictives.</strong> Essaie les actions librement, sans modifier ton stock personnel.</div>${btn('spaces','Ouvrir mon suivi',{cls:'link'})}</aside>`:''}
@@ -69,14 +72,15 @@ function dashboard(s,items,state){
         <div class="hero-art"><img alt="" fetchpriority="high" src="./assets/shop.webp"></div>
       </section>
       <section class="card stock-meter">
-        <div class="card-head"><h2>Stock actuel</h2>${btn('go','Voir le stock',{val:'stock',cls:'link'})}</div>
+        <div class="card-head"><h2>Stock à revendre</h2>${btn('go','Voir le stock',{val:'stock',cls:'link'})}</div>
         <div class="stock-figure">${money(s.tied)}<span>immobilisés</span></div>
         <div class="meter" aria-hidden="true">${['listed','ready','hold'].filter(k=>s.stockCounts[k]).map(k=>`<span class="${k}" style="flex:${s.stockCounts[k]}"></span>`).join('')}</div>
         <div class="legend">${['listed','ready','hold'].map(k=>btn('stock-filter',`<i class="swatch ${k}"></i><b>${s.stockCounts[k]}</b> ${k==='hold'&&s.stockCounts[k]>1?'réservés':STATUS[k].toLowerCase()}`,{val:k})).join('')}</div>
+        ${btn('go',`<span class="collection-symbol">${icon('heart',20)}</span><span><b>Ma collection</b><small>${count(s.collection.length,'article')} · hors stock</small></span><strong>${money(s.collected)}<small>Coût total</small></strong>`,{cls:'collection-access',val:'collection'})}
       </section>
       <section class="card latest">
         <div class="card-head"><h2>Ventes récentes</h2>${btn('go','Tout voir',{cls:'link',val:'sales'})}</div>
-        ${s.sales.length?`<div class="rows">${s.sales.slice(0,5).map(i=>row(i,'latest')).join('')}</div>`:empty('Aucune vente sur la période',s.stock.length?'Choisis un article de ton stock pour enregistrer son prix de vente.':'Enregistre un premier achat pour suivre sa revente.',s.stock.length?sellBtn():addBtn())}
+        ${s.sales.length?`<div class="rows">${s.sales.slice(0,5).map(i=>row(i,'latest')).join('')}</div>`:empty('Aucune vente sur la période',s.stock.length?'Choisis un article de ton stock pour enregistrer son prix de vente.':s.collection.length?'Tes pièces de collection ne sont pas proposées à la vente.':'Enregistre un achat pour suivre sa revente.',s.stock.length?sellBtn():addBtn())}
       </section>
       <section class="card tasks">
         <div class="card-head"><h2>À traiter</h2>${tasks.length?`<span class="counter">${tasks.length}</span>`:''}
@@ -103,45 +107,64 @@ export function row(i,mode='stock'){
       ${sold?`<small class="${rising(p)}">${signed(p)}</small>`:`<small>Coût ${money(cost(i))}</small>`}
     </span>${icon('right',16)}`,{val:i.id,cls:'product-row '+mode});
 }
-function directory(state){
-  const sales=state.tab==='sales', f=state.filters, statuses=sales?STAGES:STATUS;
+/** The same stock tab contains two disjoint inventories, not a second space. */
+function inventorySwitch(s,personal){
+  const option=(tab,ico,label,n,active)=>btn('go',`<span>${label}</span><b>${n}</b>`,
+    {val:tab,ico,cls:tab,size:18,attrs:'aria-pressed="'+active+'"'});
+  return `<nav class="inventory-switch" aria-label="Destination des achats">
+    ${option('stock','box','Revente',s.stock.length,!personal)}
+    ${option('collection','heart','Ma collection',s.collection.length,personal)}
+  </nav>`;
+}
+function galleryCard(i){
+  return btn('detail',`<span class="kept-art">${art(i)}<span>${icon('heart',16)}</span></span>
+    <span class="kept-title"><small>${i.ref?'#'+esc(i.ref):esc(i.type)}</small><b>${esc(i.name)}</b></span>
+    <span class="kept-place">${icon(i.place?'pin':'box',15)}${esc(i.place||i.condition)}</span>
+    <span class="kept-cost">Coût <b>${money(cost(i))}</b></span>`,{val:i.id,cls:'kept-card'});
+}
+function directory(state,s){
+  const sales=state.tab==='sales',personal=state.tab==='collection', f=state.filters, statuses=sales?STAGES:STATUS;
+  const sources=personal?ORIGINS:CHANNELS,origin=personal?'Provenance':'Plateforme';
   const options=Object.entries(statuses).map(([v,t])=>[v,v==='paid'?'Encaissées':v==='hold'?'Réservés':t]);
-  return `<section class="card directory">
+  return `${!sales?inventorySwitch(s,personal):''}<section class="card directory ${personal?'gallery':''}">
     <div class="toolbar">
-      <label class="search">${icon('search',21)}<input type="search" name="q" value="${esc(f.q)}" placeholder="Nom ou référence…" aria-label="Rechercher un article"></label>
+      <label class="search">${icon('search',21)}<input type="search" name="q" value="${esc(f.q)}" placeholder="${personal?'Nom, référence, rangement…':'Nom ou référence…'}" aria-label="Rechercher un article"></label>
       <div class="filter-options">
-        ${select('platform',{'':'Plateforme',...Object.fromEntries(CHANNELS.map(x=>[x,x]))},f.platform,'Filtrer par plateforme')}
+        ${select('platform',{'':origin,...Object.fromEntries(sources.map(x=>[x,x]))},f.platform,'Filtrer par '+origin.toLowerCase())}
         ${select('sort',{'new':'Plus récents',old:'Plus anciens',high:sales?'Meilleurs gains':'Coûts élevés',low:sales?'Gains les plus bas':'Coûts faibles',az:'Nom A à Z'},f.sort,'Trier les articles')}
       </div>
       ${sales?sellBtn():btn('new','Nouvel achat',{ico:'add',cls:'btn primary only-tablet'})}
     </div>
-    <div class="filter-chips" aria-label="Filtrer par statut">${[['',sales?'Toutes':'Tous'],...options,...(sales?[['remove','Annonce à retirer']]:[['aged','Achat ≥ 30 j']])].map(([key,label])=>btn('filter',label,{val:key,cls:'chip'+(f.status===key?' selected':''),attrs:'aria-pressed="'+(f.status===key)+'"'})).join('')}</div>
+    <div class="filter-chips" aria-label="Filtrer par ${personal?'type':'statut'}">${[['',sales?'Toutes':'Tous'],...(personal?TYPES.map(t=>[t,['Set','Lot'].includes(t)?t+'s':t]):[...options,...(sales?[['remove','Annonce à retirer']]:[['aged','Achat ≥ 30 j']])])].map(([key,label])=>btn('filter',label,{val:key,cls:'chip'+(f.status===key?' selected':''),attrs:'aria-pressed="'+(f.status===key)+'"'})).join('')}</div>
     <div id="results">${results(state)}</div>
     </section>`;
 }
 export function filtered(state){
-  const sales=state.tab==='sales', f=state.filters;
-  const list=summary(state.items,state.period)[sales?'sales':'stock'];
+  const sales=state.tab==='sales', personal=state.tab==='collection', f=state.filters;
+  const list=summary(state.items,state.period)[sales?'sales':personal?'collection':'stock'];
   const date=i=>sales?i.sale.date:i.bought;
   const amount=sales?profit:cost;
   const matchStatus=i=>{
     if(!f.status)return true;
+    if(personal)return f.status===i.type;
     if(f.status==='remove')return i.sale?.remove.length;
     if(f.status==='aged')return status(i)==='listed'&&ageDays(i.bought)>=30;
     return f.status===status(i);
   };
-  return list.filter(i=>matches(i,f.q)&&matchStatus(i)&&(!f.platform||(sales?i.sale.channel===f.platform:i.listed.includes(f.platform))))
+  return list.filter(i=>matches(i,f.q)&&matchStatus(i)&&(!f.platform||(sales?i.sale.channel===f.platform:personal?i.source===f.platform:i.listed.includes(f.platform))))
     .sort((a,b)=>{switch(f.sort){case 'az':return a.name.localeCompare(b.name,'fr');case 'old':return date(a).localeCompare(date(b));case 'high':return amount(b)-amount(a);case 'low':return amount(a)-amount(b);default:return date(b).localeCompare(date(a))}});
 }
 export function results(state){
-  const list=filtered(state), sales=state.tab==='sales',f=state.filters;
+  const list=filtered(state), sales=state.tab==='sales',personal=state.tab==='collection',f=state.filters;
   const sum=list.reduce((v,i)=>v+(sales?profit(i):cost(i)),0), reset=f.status||f.q||f.platform;
-  return `<div class="result-meta"><div aria-live="polite">${sales?count(list.length,'vente'):count(list.length,'article')} · <b>${money(sum)}</b> ${sales?'de résultat':'de stock'}</div>${reset?btn('clear','Effacer les filtres',{cls:'link'}):''}</div>
-    ${list.length?`<div class="rows">${list.slice(0,state.limit).map(i=>row(i,state.tab)).join('')}</div>
+  return `<div class="result-meta"><div aria-live="polite">${sales?count(list.length,'vente'):count(list.length,'article')} · <b>${money(sum)}</b> ${sales?'de résultat':personal?'de coût total':'de stock'}</div>${reset?btn('clear','Effacer les filtres',{cls:'link'}):''}</div>
+    ${list.length?`<div class="${personal?'kept-grid':'rows'}">${list.slice(0,state.limit).map(i=>personal?galleryCard(i):row(i,state.tab)).join('')}</div>
       ${list.length>state.limit?btn('more','Afficher la suite',{cls:'btn secondary more'}):''}`:
       reset?empty('Aucun résultat','Essaie un autre nom ou ajuste les filtres.',btn('clear','Effacer les filtres',{cls:'btn secondary'})):
       sales?empty('Aucune vente sur la période','Élargis la période ou sélectionne un article à vendre.',sellBtn()):
-      empty('Ton stock est vide','Renseigne ton premier achat, même si tu n’as pas encore fixé le prix de revente.',addBtn())}`;
+      personal?empty('Ta collection commence ici','Ajoute un achat pour toi ou déplace une fiche depuis le stock. Les articles gardés sont exclus des ventes et des rappels.',
+        addBtn()+(state.space==='demo'&&extraExamples(state.items).length?btn('collection-examples','Ajouter des exemples fictifs',{cls:'link'}):'')):
+      empty('Ton stock est vide','Ajoute un article destiné à la revente, même sans prix visé.',addBtn())}`;
 }
 function chart(s,scope){
   if(!s.sales.length)return empty('Aucune vente à afficher','Choisis une autre période pour voir tes résultats.');
@@ -179,11 +202,29 @@ function report(s,scope){
       }).join('')}
     </section>
     <section class="card evolution"><div class="card-head"><h2>Bénéfice par période</h2></div>${chart(s,scope)}</section>
-    <section class="card report-stock"><div class="card-head"><h2>Stock actuel</h2>${btn('go','Voir le stock',{cls:'link',val:'stock'})}</div>
+    <section class="card report-stock"><div class="card-head"><h2>Stock à revendre</h2>${btn('go','Voir le stock',{cls:'link',val:'stock'})}</div>
       <div class="ledger-lines"><div><span>Argent immobilisé</span><b>${money(s.tied)}</b></div><div><span>Articles non vendus</span><b>${s.stock.length}</b></div>
       <div><span>Achetés depuis 30 jours ou plus</span><b>${s.stock.filter(i=>ageDays(i.bought)>=30).length}</b></div>
       <div><span>Prix de vente visés</span><b>${money(s.stock.reduce((a,i)=>a+(i.target??0),0))}</b></div></div>
       <p class="fine">Le stock ne dépend pas de la période choisie. ${count(s.stock.filter(i=>i.target!==null).length,'article chiffré','articles chiffrés')} sur ${s.stock.length}. Les prix visés ne sont pas des gains réalisés.</p>
+    </section>
+    <section class="card holding-report">
+      <div class="card-head"><h2>Mes articles aujourd’hui</h2>${btn('go','Ma collection',{val:'collection',ico:'heart',cls:'link'})}</div>
+      <div class="ledger-lines">
+        <div><span>Revente · ${count(s.stock.length,'article')}</span><b>${money(s.tied)}</b></div>
+        <div><span>Collection · ${count(s.collection.length,'article')}</span><b>${money(s.collected)}</b></div>
+        <div class="net-line"><strong>Coût total détenu</strong><strong>${money(s.tied+s.collected)}</strong></div>
+      </div>
+      <p class="fine">Coûts d’achat et frais saisis, pas une estimation du prix de marché. Un transfert ne crée ni achat ni vente.</p>
+    </section>
+    <section class="card holding-report">
+      <div class="card-head"><h2>Achats de la période</h2></div>
+      <div class="ledger-lines">
+        <div><span>Pour revendre</span><b>${money(s.acquiredCost-s.personalPurchases)}</b></div>
+        <div><span>Pour ma collection</span><b>${money(s.personalPurchases)}</b></div>
+        <div class="net-line"><strong>Coût des achats</strong><strong>${money(s.acquiredCost)}</strong></div>
+      </div>
+      <p class="fine">Selon la date et la destination initiale de l’achat, frais inclus, même si l’article a été vendu ou déplacé. Un lot réparti ne compte qu’une fois.</p>
     </section>
     </div>`;
 }

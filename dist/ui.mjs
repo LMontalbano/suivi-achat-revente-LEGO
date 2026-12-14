@@ -1,5 +1,6 @@
 import {ART, STAGES, STATUS, status, localDate, ageDays} from './ledger.mjs';
 const paths={
+  heart:'M20.8 4.8a5.4 5.4 0 0 0-7.6 0L12 6l-1.2-1.2a5.4 5.4 0 1 0-7.6 7.6L12 21l8.8-8.6a5.4 5.4 0 0 0 0-7.6Z',
   sync:'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
   mail:'M3 5h18v14H3zM3 6l9 7 9-7',
   home:'M3 10.1 12 3l9 7.1V20a1 1 0 0 1-1 1h-5V14H9v7H4a1 1 0 0 1-1-1Z',
@@ -57,7 +58,9 @@ export function art(i,cls=''){
   return `<span class="art a-${i.art} ${cls} ${i.photo?'photo':''}"><img alt="" src="${i.photo||'./assets/'+i.art+'.webp'}"></span>`;
 }
 export function badge(i){
-  const key=status(i);return `<span class="badge ${key}">${(i.sale?STAGES:STATUS)[key]}</span>`;
+  const key=status(i);
+  if(key==='collection')return '<span class="badge collection">'+icon('heart',15)+'Ma collection</span>';
+  return `<span class="badge ${key}">${(i.sale?STAGES:STATUS)[key]}</span>`;
 }
 export const channel=c=>`<span class="platform ${c==='Vinted'?'vinted':c==='Leboncoin'?'lbc':'other'}">${esc(c)}</span>`;
 export const select=(name,opts,value,title='',cls='')=>`<span class="select ${cls}"><select name="${name}" ${title?`aria-label="${esc(title)}"`:''}>${Object.entries(Array.isArray(opts)?Object.fromEntries(opts.map(x=>[x,x])):opts).map(([v,t])=>`<option value="${esc(v)}" ${value===v?'selected':''}>${esc(t)}</option>`).join('')}</select>${icon('down',17)}</span>`;

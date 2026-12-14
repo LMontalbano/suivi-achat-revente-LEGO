@@ -2,6 +2,11 @@
  * except calculated profits; dates are local YYYY-MM-DD strings. */
 export const CHANNELS = ['Vinted', 'Leboncoin', 'Autre'];
 export const ORIGINS = ['Vinted', 'Leboncoin', 'Brocante', 'Boutique', 'Autre'];
+export const PURPOSES = {resale:'Revente',collection:'Ma collection'};
+export const purposeOf=i=>i.purpose===undefined?'resale':i.purpose;
+export const isPersonal=i=>purposeOf(i)==='collection';
+export const inStock=i=>!i.sale&&!isPersonal(i);
+export const originalPurpose=i=>i.purposeHistory?.[0]?.from||purposeOf(i);
 export const TYPES = ['Set', 'Lot', 'Figurines', 'Pièces'];
 export const CONDITIONS = ['Neuf scellé', 'Neuf ouvert', 'Occasion complète', 'Incomplet', 'À vérifier'];
 export const STAGES = {ship:'À expédier', transit:'En transit', paid:'Encaissée'};
@@ -49,17 +54,20 @@ export function cents(value,optional=false){
 export const cost = i => i.buy+i.incoming+i.extra;
 export const saleCosts = i => i.sale ? i.sale.fees+i.sale.shipping : 0;
 export const profit = i => i.sale ? i.sale.price-cost(i)-saleCosts(i) : 0;
-export const status = i => i.sale ? i.sale.stage : i.reserved ? 'hold' : i.listed.length ? 'listed':'ready';
+export const status = i => i.sale ? i.sale.stage : isPersonal(i)?'collection':i.reserved ? 'hold' : i.listed.length ? 'listed':'ready';
 export function visibleSales(items,period='all',today=localDate()){
   const start=periodStart(period,today);
   return items.filter(i=>i.sale && i.sale.date>=start && i.sale.date<=today)
     .sort((a,b)=>b.sale.date.localeCompare(a.sale.date));
 }
 export function summary(items,period='all',today=localDate()){
-  const stock=items.filter(i=>!i.sale), sales=visibleSales(items,period,today);
+  const stock=items.filter(inStock), collection=items.filter(isPersonal), sales=visibleSales(items,period,today);
+  const start=periodStart(period,today),acquired=items.filter(i=>i.bought>=start&&i.bought<=today);
   const sum=(list,fn)=>list.reduce((v,i)=>v+fn(i),0);
   const revenue=sum(sales,i=>i.sale.price), net=sum(sales,profit);
-  return {stock,sales,revenue,net,costSold:sum(sales,cost), fees:sum(sales,saleCosts),
+  return {stock,collection,sales,revenue,net,costSold:sum(sales,cost), fees:sum(sales,saleCosts),
+    collected:sum(collection,cost),acquiredCost:sum(acquired,cost),
+    personalPurchases:sum(acquired.filter(i=>originalPurpose(i)==='collection'),cost),
     margin:revenue ? net/revenue*100 : null,
     tied:sum(stock,cost), stockCounts:Object.fromEntries(Object.keys(STATUS).map(s=>[s,stock.filter(i=>status(i)===s).length])),
     pending:sum(sales.filter(i=>i.sale.stage!=='paid'),i=>i.sale.price-i.sale.fees)};
@@ -68,7 +76,7 @@ export function fold(s){
   return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 }
 export function matches(i,q) {
-  const full=fold([i.name,i.ref,i.type,i.lotName,i.place,i.source,i.condition,i.note,i.listed.join(' '),i.sale?.channel].join(' '));
+  const full=fold([i.name,i.ref,i.type,i.lotName,i.place,i.source,i.condition,i.note,PURPOSES[purposeOf(i)],i.listed.join(' '),i.sale?.channel].join(' '));
   return fold(q).split(/\s+/).every(word=>full.includes(word));
 }
 function check(v,error='Fichier de sauvegarde incorrect.'){if(!v)throw new Error(error)}
@@ -80,6 +88,36 @@ function date(v,today){check(validDate(v)&&v<=today,'La date doit être valide e
 function oneOf(v,opts){check(opts.includes(v),'Valeur inconnue dans une fiche.');return v}
 function channels(v){check(Array.isArray(v)&&v.length<=CHANNELS.length&&new Set(v).size===v.length);return v.map(x=>oneOf(x,CHANNELS))}
 function id(v){check(typeof v==='string'&&/^[a-zA-Z0-9_-]{1,72}$/.test(v),'Identifiant de fiche invalide.');return v}
+/** A transfer changes what an owned item is for, never its purchase or ID.
+ * Keep the target for historical reference, not as the next asking price. */
+export function transfer(item,to,today=localDate()){
+  oneOf(to,Object.keys(PURPOSES));
+  check(!item.sale,'Une vente ne peut pas être déplacée dans la collection.');
+  const from=purposeOf(item);
+  if(from===to)return item;
+  check(!item.reserved&&!item.listed.length,'Libère la réservation et retire les annonces avant de changer de destination.');
+  const event={from,to,on:today,target:item.target};
+  return {...item,purpose:to,purposeHistory:[...(item.purposeHistory||[]),event],
+    target:null,listed:[],reserved:false,listingIds:undefined};
+}
+function history(item,purpose,today){
+  const events=item.purposeHistory===undefined?[]:item.purposeHistory;
+  check(Array.isArray(events)&&events.length<=10000,'Historique de destination invalide.');
+  let previous,dateOfChange='';
+  const clean=events.map(event=>{
+    check(event&&typeof event==='object'&&!Array.isArray(event),'Transfert invalide.');
+    const from=oneOf(event.from,Object.keys(PURPOSES)),to=oneOf(event.to,Object.keys(PURPOSES));
+    check(from!==to&&(!previous||from===previous),'Destinations incohérentes.');
+    const on=date(event.on,today);
+    check(on>=dateOfChange,'Dates de transfert incohérentes.');
+    const target=event.target===null?null:amount(event.target);
+    check(from==='resale'||target===null,'Une pièce personnelle ne peut pas avoir de prix visé.');
+    previous=to;dateOfChange=on;
+    return {from,to,on,target};
+  });
+  check(!previous||previous===purpose,'L’historique ne correspond pas à la destination de cette fiche.');
+  return clean;
+}
 export function validateItem(i,today=localDate()){
   check(i && typeof i==='object'&&!Array.isArray(i));
   check(typeof i.reserved==='boolean');
@@ -89,6 +127,10 @@ export function validateItem(i,today=localDate()){
     target:i.target===null?null:amount(i.target),reserved:i.reserved,listed:channels(i.listed),
     place:string(i.place,80),note:string(i.note,1200),lotName:string(i.lotName,100),lotId:i.lotId?id(i.lotId):'',
     photo:'',sale:null};
+  r.purpose=oneOf(purposeOf(i),Object.keys(PURPOSES));
+  r.purposeHistory=history(i,r.purpose,today);
+  if(isPersonal(r))check(!r.reserved&&!r.listed.length&&!Object.keys(i.listingIds??{}).length&&r.target===null&&i.sale===null,
+    'Un article de collection ne peut pas avoir de vente, de réservation, de prix visé ou d’annonce.');
   check(Boolean(r.lotId)===Boolean(r.lotName),'Lot incomplet.');
   if(i.listingIds!==undefined){
     check(i.listingIds&&typeof i.listingIds==='object'&&!Array.isArray(i.listingIds),'Numéros d’annonce incorrects.');
@@ -123,6 +165,7 @@ export function validateAll(items,today=localDate()){
   });
 }
 export function recordSale(i,values){
+  check(!isPersonal(i),'Passe d’abord cet article en revente depuis Ma collection.');
   const same=i.sale?.channel===values.channel;
   const remove=same?[...i.sale.remove]:i.listed.filter(c=>c!==values.channel);
   return {...i,reserved:false,sale:{...values,remove}};
@@ -139,7 +182,7 @@ export function allocate(total,weights){
   return pieces;
 }
 /** Apportion cost fields separately, then reconcile each row to its share of total cost. */
-export function splitLot(item,rows){
+export function splitLot(item,rows,today=localDate()){
   check(item.type==='Lot'&&!item.sale&&!item.reserved&&!item.listed.length,'Seul un lot non publié et non réservé peut être réparti.');
   const weights=rows.map(r=>r.weight), total=cost(item);
   const quota=['buy','incoming','extra'].map(field=>allocate(item[field],weights));
@@ -156,9 +199,12 @@ export function splitLot(item,rows){
       group[i]--;group[j]++;delta[i]--;delta[j]++;
     }
   }
-  return rows.map(({name,ref,art},k)=>({...item,id:uid(),name,ref,art:art||'lot',photo:'',type:'Set',
-    lotName:item.name,lotId:item.id,buy:quota[0][k],incoming:quota[1][k],extra:quota[2][k],target:null,
-    listed:[],listingIds:undefined,reserved:false,sale:null}));
+  return rows.map(({name,ref,art,purpose=purposeOf(item)},k)=>{
+    const part={...item,id:uid(),name,ref,art:art||'lot',photo:'',type:'Set',
+      lotName:item.name,lotId:item.id,buy:quota[0][k],incoming:quota[1][k],extra:quota[2][k],target:null,
+      listed:[],listingIds:undefined,reserved:false,sale:null};
+    return transfer(part,purpose,today);
+  });
 }
 export function makeBackup(items,space){
   check(['demo','live'].includes(space));
@@ -178,6 +224,7 @@ function csvCell(v){
 }
 export function csv(items){
   const n=v=>v==null?'':(v/100).toFixed(2).replace('.',',');
-  const columns=['Nom','Référence','Type','État','Lot d’origine','Rangement','Acheté le','Provenance','Achat (€)','Frais achat (€)','Autres coûts (€)','Coût total (€)','Prix visé (€)','Annonces initiales','Statut','Vendu le','Canal de vente','Prix vendu (€)','Frais vente (€)','Expédition (€)','Résultat (€)','Annonce à retirer','Notes'];
-  return '\uFEFF'+[columns,...items.map(i=>[i.name,i.ref,i.type,i.condition,i.lotName,i.place,i.bought,i.source,n(i.buy),n(i.incoming),n(i.extra),n(cost(i)),n(i.target),i.listed.join(', '),i.sale?STAGES[i.sale.stage]:STATUS[status(i)],i.sale?.date,i.sale?.channel,n(i.sale?.price),n(i.sale?.fees),n(i.sale?.shipping),i.sale?n(profit(i)):'',i.sale?.remove.join(', '),i.note])].map((row,idx)=>row.map((v,k)=>idx>0&&k===20&&/^-\d+,\d{2}$/.test(v)?'"'+v+'"':csvCell(v)).join(';')).join('\r\n');
+  const columns=['Nom','Référence','Type','État','Lot d’origine','Rangement','Acheté le','Provenance','Achat (€)','Frais achat (€)','Autres coûts (€)','Coût total (€)','Prix visé (€)','Annonces initiales','Statut','Vendu le','Canal de vente','Prix vendu (€)','Frais vente (€)','Expédition (€)','Résultat (€)','Annonce à retirer','Notes','Destination','Destination initiale','Historique des transferts'];
+  return '\uFEFF'+[columns,...items.map(i=>[i.name,i.ref,i.type,i.condition,i.lotName,i.place,i.bought,i.source,n(i.buy),n(i.incoming),n(i.extra),n(cost(i)),n(i.target),i.listed.join(', '),i.sale?STAGES[i.sale.stage]:isPersonal(i)?PURPOSES.collection:STATUS[status(i)],i.sale?.date,i.sale?.channel,n(i.sale?.price),n(i.sale?.fees),n(i.sale?.shipping),i.sale?n(profit(i)):'',i.sale?.remove.join(', '),i.note,
+    PURPOSES[purposeOf(i)],PURPOSES[originalPurpose(i)],(i.purposeHistory||[]).map(e=>e.on+' : '+PURPOSES[e.from]+' > '+PURPOSES[e.to]).join(' | ')])].map((row,idx)=>row.map((v,k)=>idx>0&&k===20&&/^-\d+,\d{2}$/.test(v)?'"'+v+'"':csvCell(v)).join(';')).join('\r\n');
 }

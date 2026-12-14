@@ -5,8 +5,11 @@ let db;
 function openDatabase(){
   if(db)return Promise.resolve(db);
   return new Promise((resolve,reject)=>{
-    const req=indexedDB.open('briqeo-local',1);
-    req.onupgradeneeded=()=>req.result.createObjectStore('spaces');
+    // A v1 tab must reload before it can write again: it cannot retain collection fields.
+    const req=indexedDB.open('briqeo-local',2);
+    req.onupgradeneeded=()=>{
+      if(!req.result.objectStoreNames.contains('spaces'))req.result.createObjectStore('spaces');
+    };
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{db=req.result;db.onversionchange=()=>{db.close();db=undefined};resolve(db)};
   });
@@ -20,7 +23,9 @@ export async function readSpace(space){
     req.onsuccess=()=>{
       next=req.result;
       if(!next){next={revision:1,items:space==='demo'?sample():[],inbox:emptyInbox()};store.add(next,space)}
-      next.inbox??=emptyInbox(); // Existing v1 databases need no destructive migration.
+      // Normalize v1/v2 lazily. Do not insert sample data or overwrite an existing space.
+      next.inbox??=emptyInbox();
+      next.items=next.items.map(i=>({...i,purpose:i.purpose??'resale',purposeHistory:i.purposeHistory??[]}));
     };
     tx.onabort=()=>reject(tx.error);
     tx.oncomplete=()=>resolve(next);
