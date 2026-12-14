@@ -1,4 +1,4 @@
-import {cost,STAGES} from '../ledger.mjs';
+import {cost,STAGES,isPersonal} from '../ledger.mjs';
 import {saveSpace} from '../store.mjs';
 import {esc,money,fullDate} from '../ui.mjs';
 import {blank} from '../forms.mjs';
@@ -9,7 +9,7 @@ import * as screens from './screens.mjs';
 
 /** Modal coordinator. Keep sync selection out of ordinary manual forms. */
 export function createSyncController({state,sheet,modal,isBusy,setBusy,display,confirm,leave,render,save,
-  runMutation,switchTo,showEdit,showSale,download,tell}){
+  runMutation,switchTo,showEdit,showSale,download,tell,askTransfer}){
   let selected='',limit=30,oauth=null;
   const live=()=>state.space==='live';
   const allowed=()=>live()&&!document.hidden&&!isBusy()&&(!sheet.open||modal()==='sync')&&
@@ -59,12 +59,12 @@ export function createSyncController({state,sheet,modal,isBusy,setBusy,display,c
     if(row.conflict||row.itemId||row.kind!==(purchase?'buy':'sale'))return;
     showEdit({...blank(),name:row.title,ref:row.ref,condition:'À vérifier',
       source:purchase?row.platform:'Autre',bought:purchase?row.date:'',
-      buy:purchase?row.price:null,incoming:purchase?row.incoming:null},false,true);
+      buy:purchase?row.price:null,incoming:purchase?row.incoming:null},false,true,!purchase);
     mark(sheet.querySelector('#item-form'),mode);
   }
   function prepareSale(i){
     const row=current();
-    if(row.kind!=='sale'||row.itemId||row.conflict||!i||i.sale)return;
+    if(row.kind!=='sale'||row.itemId||row.conflict||!i||i.sale||isPersonal(i))return;
     showSale(i.id,{channel:row.platform,date:row.date,price:row.price,stage:row.stage||'ship',
       fees:row.fees,shipping:row.shipping});
     mark(sheet.querySelector('#sale-form'),'sale');
@@ -76,7 +76,7 @@ export function createSyncController({state,sheet,modal,isBusy,setBusy,display,c
       return;
     }
     const next=applySuggestion(state.inbox,row.id,state.items,result);
-    const msg=result.sale?.remove.length?'Vente notée · Pense à retirer l’autre annonce':result.sale?'Vente enregistrée':'Achat ajouté';
+    const msg=result.sale?.remove.length?'Vente notée · Pense à retirer l’autre annonce':result.sale?'Vente enregistrée':isPersonal(result)?'Ajouté à ma collection':'Achat ajouté';
     await save(next.items,msg,()=>{render();show()},next.inbox);
   }
   function finish(inbox,msg,items=state.items){
@@ -130,6 +130,11 @@ export function createSyncController({state,sheet,modal,isBusy,setBusy,display,c
       case 'sync-buy':return prepareItem('buy');
       case 'sync-add-first':return prepareItem('add-first');
       case 'sync-sell':return prepareSale(item(value));
+      case 'sync-release':{
+        const row=current(),i=item(value);
+        if(!i||!isPersonal(i)||row.kind!=='sale'||row.itemId||row.conflict)return;
+        return askTransfer(i,null,()=>{render();review(row.id)});
+      }
       case 'sync-link':case 'sync-advance':return linkExisting(item(value),action==='sync-advance');
       case 'sync-clear':confirm('Effacer le journal ?','Les propositions, les liens d’import et les traces de doublons seront supprimés. Les fiches restent intactes. Les mêmes messages pourront être proposés à nouveau.','Effacer',()=>{
         session.stop(session.status().phase==='off'?'':undefined);return finish(emptyInbox(),'Journal effacé');

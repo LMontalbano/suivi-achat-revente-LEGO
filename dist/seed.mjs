@@ -23,12 +23,26 @@ export function sample(today=localDate()){
     ['Le bouquet de fleurs','10280','flowers',35,2190,280,0,4300,['Leboncoin'],'Neuf scellé','',[26,4200,0,0,'Leboncoin','paid']],
     ['La navette spatiale','31134','rocket',72,400,80,40,1200,['Vinted'],'Occasion complète','',[35,1090,0,40,'Vinted','paid']],
     ['Train express','60337','train',98,7400,470,0,11900,['Leboncoin'],'Neuf ouvert','',[49,11500,0,0,'Leboncoin','paid']],
-    ['Camionnette de livraison','','van',103,450,0,150,1300,['Vinted'],'Occasion complète','',[66,1250,0,0,'Vinted','paid']]
+    ['Camionnette de livraison','','van',103,450,0,150,1300,['Vinted'],'Occasion complète','',[66,1250,0,0,'Vinted','paid']],
+    ['Les tournesols','40524','flowers',2,990,190,0,null,[],'Neuf ouvert','Bureau'],
+    ['La navette spatiale','31134','rocket',8,650,129,0,null,[],'Neuf ouvert','Vitrine'],
+    ['L’arbre bonsaï','10281','tree',44,2300,249,0,null,[],'Occasion complète','Bibliothèque']
   ];
   return validateAll(rows.map(([name,ref,art,days,buy,incoming,extra,target,listed,condition,place,sold,reserved=false,type='Set'],k)=>({
     id:'sample-'+k,name,ref,art,type,buy,incoming,extra,target,listed,condition,place,reserved,
     bought:addDays(today,-days),source:['Leboncoin','Vinted','Brocante','Vinted','Brocante'][k%5],
+    purpose:k>=22?'collection':'resale',
+    purposeHistory:k===23?[{from:'resale',to:'collection',on:addDays(today,-8),target:null}]:[],
     note:k===0?'Boîte et notice incluses. Fonctionnement du moteur vérifié.':k===4?'À trier par thème avant de séparer les fiches.':'',
-    lotName:'',lotId:'',photo:'',sale:sold?{date:addDays(today,-sold[0]),price:sold[1],fees:sold[2],shipping:sold[3],channel:sold[4],stage:sold[5],remove:sold[6]||[]}:null
+    lotName:k===6||k===23?'Duo spatial':'',lotId:k===6||k===23?'sample-duo':'',photo:'',sale:sold?{date:addDays(today,-sold[0]),price:sold[1],fees:sold[2],shipping:sold[3],channel:sold[4],stage:sold[5],remove:sold[6]||[]}:null
   })),today);
+}
+
+/** An existing demo is never reset on upgrade. Offer only missing examples,
+ * without relabeling an older item as part of a lot or touching its data. */
+export function extraExamples(items,today=localDate()){
+  const ids=new Set(items.map(i=>i.id));
+  const hasPartner=items.some(i=>i.id==='sample-6'&&i.lotId==='sample-duo');
+  return sample(today).filter(i=>i.purpose==='collection'&&!ids.has(i.id)).map(i=>
+    i.lotId&&!hasPartner?{...i,lotId:'',lotName:'',purposeHistory:[]}:i);
 }

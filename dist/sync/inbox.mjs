@@ -1,6 +1,6 @@
 /** The inbox is a journal of suggestions, never an authoritative payment feed.
  * Store only the normalized fields, content fingerprints and a local link. */
-import {fold, uid, localDate, matches, validateAll, readBackup, MAX_BACKUP} from '../ledger.mjs';
+import {fold, isPersonal, uid, localDate, matches, validateAll, readBackup, MAX_BACKUP} from '../ledger.mjs';
 import {normalizeEvent, STAGE_ORDER} from './parser.mjs';
 
 export const emptyInbox=()=>({entries:[],last:null});
@@ -139,7 +139,7 @@ export function score(row,item){
 }
 export function candidates(row,items,q=''){
   return items.filter(i=>(!row.itemId||i.id===row.itemId)&&matches(i,q))
-    .filter(i=>row.kind==='buy'||row.kind==='cancel'||(!i.sale?row.kind==='sale':i.sale.channel===row.platform))
+    .filter(i=>row.kind==='buy'||row.kind==='cancel'||(!isPersonal(i)&&(!i.sale?row.kind==='sale':i.sale.channel===row.platform)))
     .map(item=>({item,score:score(row,item)})).sort((a,b)=>b.score-a.score);
 }
 export function canAdvance(row,item){
@@ -162,7 +162,7 @@ export function applySuggestion(inbox,rowId,items,result){
   if(row.kind==='buy'){
     if(old||result.sale||result.source!==row.platform)throw new Error('La provenance de cet achat ne correspond pas.');
   }else{
-    if(!old||old.sale||result.sale?.channel!==row.platform)throw new Error('Article déjà vendu ou plateforme différente.');
+    if(!old||old.sale||isPersonal(old)||isPersonal(result)||result.sale?.channel!==row.platform)throw new Error('Article déjà vendu ou plateforme différente.');
     if(row.listing&&items.some(i=>i.id!==old.id&&i.listingIds?.[row.platform]===row.listing))
       throw new Error('Cette annonce est liée à une autre fiche. Vérifie son numéro avant de continuer.');
     if(row.listing&&old.listingIds?.[row.platform]&&old.listingIds[row.platform]!==row.listing)
@@ -172,15 +172,18 @@ export function applySuggestion(inbox,rowId,items,result){
   }
   return {items:old?items.map(i=>i===old?result:i):[result,...items],inbox:decide(inbox,rowId,'applied',result.id)};
 }
-export function backupV2(items,space,inbox){
-  return JSON.stringify({app:'briqeo',version:2,space,savedAt:new Date().toISOString(),
+export function backupSpace(items,space,inbox){
+  // v2 readers would silently treat personal pieces as resale inventory.
+  return JSON.stringify({app:'briqeo',version:3,space,savedAt:new Date().toISOString(),
     items:validateAll(items),inbox:validateInbox(inbox,space)},null,2);
 }
 export function restoreSpace(text,space){
   if(typeof text!=='string'||new Blob([text]).size>MAX_BACKUP)throw new Error('Fichier trop volumineux (64 Mio maximum).');
   let file;try{file=JSON.parse(text)}catch{throw new Error('Ce fichier n’est pas un JSON lisible.')}
   if(file?.version===1)return {items:readBackup(text,space),inbox:emptyInbox(),legacy:true};
-  if(file?.app!=='briqeo'||file.version!==2)throw new Error('Choisis une sauvegarde JSON exportée par Briqéo.');
+  if(file?.app!=='briqeo'||![2,3].includes(file.version))throw new Error('Choisis une sauvegarde JSON exportée par Briqéo.');
   if(file.space!==space)throw new Error('Cette sauvegarde appartient à l’autre espace. Change d’espace avant de la restaurer.');
+  if(file.version===3&&(!Array.isArray(file.items)||file.items.some(i=>!i?.purpose||!Array.isArray(i.purposeHistory))))
+    throw new Error('Une destination ou son historique manque dans cette sauvegarde.');
   return {items:validateAll(file.items),inbox:validateInbox(file.inbox,space),legacy:false};
 }

@@ -1,11 +1,11 @@
-import {cost, status, ageDays, validateAll, csv, MAX_BACKUP,
+import {cost, status, ageDays, validateAll, csv, MAX_BACKUP, inStock, isPersonal, purposeOf, transfer, PURPOSES,
   uid, localDate, matches} from './ledger.mjs';
-import {sample} from './seed.mjs';
+import {sample,extraExamples} from './seed.mjs';
 import {lastSpace, rememberSpace, readSpace, saveSpace, compressPhoto} from './store.mjs';
 import {icon, btn, esc, money, picturePicker, prettySpace, count, art, shortDate, empty} from './ui.mjs';
 import {mainPage, results} from './views.mjs';
 import * as forms from './forms.mjs';
-import {backupV2,restoreSpace,emptyInbox,detachSale} from './sync/inbox.mjs';
+import {backupSpace,restoreSpace,emptyInbox,detachSale} from './sync/inbox.mjs';
 import {createSyncController} from './sync/controller.mjs';
 
 const $=(selector,root=document)=>root.querySelector(selector);
@@ -17,7 +17,7 @@ let confirmAction=null, cancelAction=null,toastTimer=0, modalKind='',photoJob=0;
 const get=id=>state.items.find(i=>i.id===id);
 const current=()=>get(currentId);
 const sync=createSyncController({state,sheet,modal:()=>modalKind,isBusy:()=>busy,setBusy,display,
-  confirm,leave,render,save,runMutation,switchTo,showEdit,showSale,download,tell});
+  confirm,leave,render,save,runMutation,switchTo,showEdit,showSale,download,tell,askTransfer});
 function tell(msg){
   clearTimeout(toastTimer);toast.textContent=msg;toast.classList.add('visible');
   toastTimer=setTimeout(()=>toast.classList.remove('visible'),3500);
@@ -73,30 +73,30 @@ function leave(next=close){
 function showDetail(id){
   const i=get(id);if(!i){close();return}
   currentId=i.id;
-  display('detail',i.sale?'Détail de la vente':'Fiche article',forms.detail(i));
+  display('detail',i.sale?'Détail de la vente':'Fiche article',forms.detail(i,state.items));
 }
-function showEdit(i=null,copy=false,importing=false){
-  draft=i?{...i}:forms.blank();
-  if(copy)draft={...draft,id:uid(),bought:localDate(),reserved:false,listed:[],listingIds:undefined,sale:null,lotId:'',lotName:''};
+function showEdit(i=null,copy=false,importing=false,forceResale=false,initial=''){
+  draft=i?{...i}:forms.blank(initial||(state.tab==='collection'?'collection':'resale'));
+  if(copy)draft={...draft,id:uid(),purposeHistory:[],bought:localDate(),reserved:false,listed:[],listingIds:undefined,sale:null,lotId:'',lotName:''};
   const editing=!!i&&!copy&&!importing;
   currentId=editing?i.id:'';
-  display('item',editing?'Modifier l’achat':'Nouvel achat',forms.itemForm(draft,editing),importing?'sync-back':editing?'back-detail':'');
-  forms.updateItemMath($('#item-form'));
+  display('item',editing?'Modifier l’achat':'Nouvel achat',forms.itemForm(draft,editing,forceResale),importing?'sync-back':editing?'back-detail':'');
+  forms.updateItemMath($('#item-form'),state.items,currentId);
 }
 function showSale(id,suggestion=null){
-  const i=get(id);if(!i)return;
+  const i=get(id);if(!i||isPersonal(i))return;
   currentId=i.id;display('sale',i.sale?'Modifier la vente':'Noter la vente',forms.saleForm(i,suggestion),suggestion?'sync-back':'back-detail');
   forms.updateSaleMath($('#sale-form'),i);
 }
 function showListing(id){
-  const i=get(id);if(!i||i.sale)return;
+  const i=get(id);if(!i||!inStock(i))return;
   currentId=id;display('listing','Mes annonces',forms.listingForm(i),'back-detail');
 }
 function pickRows(q){
-  const list=state.items.filter(i=>!i.sale&&matches(i,q));
+  const list=state.items.filter(i=>inStock(i)&&matches(i,q));
   return list.length?list.slice(0,100).map(i=>btn('sale',`${art(i)}<span class="row-copy"><b>${esc(i.name)}</b><small>${esc(i.ref?'#'+i.ref:i.type)} · Coût ${money(cost(i))}</small></span>${icon('right',17)}`,{cls:'pick-row',val:i.id})).join('')
     +(list.length>100?'<p class="fine">Affine ta recherche pour voir les autres articles.</p>':'')
-    :empty('Aucun article trouvé',q?'Essaie une autre recherche.':'Ajoute d’abord ton achat au stock.',q?'':forms.primary('new','Ajouter un achat'));
+    :empty('Aucun article trouvé',q?'Essaie une autre recherche.':'Ajoute d’abord ton achat au stock.',q?'':forms.primary('new-resale','Ajouter un achat'));
 }
 function showPicker(){
   display('picker','Quel article as-tu vendu ?',`<div class="sheet-body">
@@ -122,6 +122,22 @@ function replaceOne(i,msg,after=null){
   const before=get(i.id);
   const inbox=before?.sale&&before.sale.channel!==i.sale?.channel?detachSale(state.inbox,i.id):state.inbox;
   return save(state.items.map(x=>x.id===i.id?i:x),msg,after,inbox);
+}
+function askTransfer(item,next=null,after=null){
+  if(!item||item.sale)return;
+  const result=next||transfer(item,isPersonal(item)?'resale':'collection');
+  const keeping=isPersonal(result);
+  const title=keeping?'Garder cet article ?':'Passer en revente ?';
+  const msg=keeping?'Ajouté à ma collection':'Ajouté au stock de revente';
+  const detail=keeping?'Cet article quittera le stock et les rappels. Son ancien prix visé ne sera plus actif.':
+    'Cet article quittera ta collection pour le stock de revente. Aucune annonce ne sera publiée.';
+  const destination=keeping?'collection':'stock';
+  confirm(title,`<p><b>${esc(result.name)}</b> · ${money(cost(result))}</p><p>${detail}</p>
+    <p>La même fiche est conservée. Ce transfert ne crée ni nouvel achat ni vente.</p>`,
+    keeping?'Garder':'Passer en revente',()=>replaceOne(result,msg,after||(()=>{
+      navigate(destination);
+      if(!keeping)showDetail(result.id);
+    })));
 }
 function doTask(kind){
   if(kind==='ready'){navigate('stock',{status:'ready'});return}
@@ -167,10 +183,10 @@ function showSplit(i){
 }
 function previewSplit(form){
   const item=current(),items=validateAll(forms.shares(form,item));
-  confirm('Répartir le lot ?',`<p>« ${esc(item.name)} » sera remplacé par <strong>${count(items.length,'fiche')}</strong>. Le coût total du stock restera identique.</p>
-    <div class="ledger-lines">${items.map(i=>`<div><span>${esc(i.name)}</span><b>${money(cost(i))}</b></div>`).join('')}</div>
+  confirm('Répartir le lot ?',`<p>« ${esc(item.name)} » sera remplacé par <strong>${count(items.length,'fiche')}</strong>. Le coût total de l’achat restera identique, réparti entre revente et collection.</p>
+    <div class="ledger-lines">${items.map(i=>`<div><span>${esc(i.name)}<small class="split-purpose">${PURPOSES[purposeOf(i)]}</small></span><b>${money(cost(i))}</b></div>`).join('')}</div>
     <p>La photo et le prix visé du lot ne sont pas repris. Ce découpage ne peut pas être annulé automatiquement.</p>`,
-    'Diviser le lot',()=>save([...items,...state.items.filter(x=>x.id!==item.id)],'Coût réparti entre les nouvelles fiches',()=>navigate('stock')),true);
+    'Diviser le lot',()=>save([...items,...state.items.filter(x=>x.id!==item.id)],'Coût réparti entre les nouvelles fiches',()=>navigate(items.every(isPersonal)?'collection':'stock')),true);
 }
 async function handle(act,val,node){
   if(act==='sync'||act.startsWith('sync-'))return sync.act(act,val);
@@ -188,10 +204,18 @@ async function handle(act,val,node){
     case 'formula':display('formula','Les calculs de Briqéo',forms.formula(),modalKind==='settings'?'back-settings':'');break;
     case 'install':display('install','Sur ton téléphone',forms.install(),'back-settings');break;
     case 'download-csv':download(csv(state.items),'text/csv;charset=utf-8','csv');break;
-    case 'download-json':download(backupV2(state.items,state.space,state.inbox),'application/json','json');break;
+    case 'download-json':download(backupSpace(state.items,state.space,state.inbox),'application/json','json');break;
     case 'import':$('#backup-file').click();break;
     case 'reset':if(state.space==='demo')confirm('Réinitialiser la démo ?','Les modifications de la démo seront remplacées par les exemples d’origine. Ton suivi personnel reste intact.','Réinitialiser',()=>save(sample(),'Démo réinitialisée',()=>navigate('home',{},'30d'),emptyInbox()),true);break;
-    case 'quick':display('quick','Ajouter',forms.quickAdd());break;
+    case 'quick':display('quick','Ajouter',forms.quickAdd(state.tab==='collection'));break;
+    case 'move':return askTransfer(i);
+    case 'new-resale':showEdit(null,false,false,false,'resale');break;
+    case 'collection-examples':{
+      if(state.space!=='demo'||state.items.some(isPersonal))return;
+      const examples=extraExamples(state.items);
+      if(examples.length)return save([...examples,...state.items],'Exemples ajoutés à la démo',()=>navigate('collection'));
+      break;
+    }
     case 'new':showEdit();break;
     case 'detail':showDetail(val);break;
     case 'edit':showEdit(i);break;
@@ -199,7 +223,7 @@ async function handle(act,val,node){
     case 'listing':showListing(val);break;
     case 'pick-sale':showPicker();break;
     case 'sale':showSale(val);break;
-    case 'toggle-hold':return replaceOne({...i,reserved:!i.reserved},i.reserved?'Réservation levée':'Article réservé');
+    case 'toggle-hold':if(!i||!inStock(i))return;return replaceOne({...i,reserved:!i.reserved},i.reserved?'Réservation levée':'Article réservé');
     case 'sent':return replaceOne({...i,sale:{...i.sale,stage:'transit'}},'Envoi enregistré');
     case 'paid':return replaceOne({...i,sale:{...i.sale,stage:'paid'}},'Encaissement enregistré');
     case 'removed':return replaceOne({...i,sale:{...i.sale,remove:[]}},'Rappel retiré');
@@ -215,7 +239,7 @@ async function handle(act,val,node){
     case 'clear-photo':draft.photo='';dirty=true;$('#photo-fields').innerHTML=picturePicker(draft.art,'');break;
     case 'split':showSplit(i);break;
     case 'add-line':{
-      const list=$('#split-rows');list.insertAdjacentHTML('beforeend',forms.splitLine(list.children.length+1));forms.updateShares($('#split-form'),current());
+      const list=$('#split-rows');list.insertAdjacentHTML('beforeend',forms.splitLine(list.children.length+1,purposeOf(current())));forms.updateShares($('#split-form'),current());
       list.lastElementChild.querySelector('[name="pieceName"]').focus();dirty=true;break}
     case 'remove-line':node.closest('.split-row').remove();forms.updateShares($('#split-form'),current());dirty=true;break;
   }
@@ -240,8 +264,9 @@ document.addEventListener('submit',async e=>{
     if(form.id==='item-form'){
       const i=forms.readItem(form,draft,draft.art,draft.photo);
       if(form.dataset.proposal)return await sync.commit(form,i);
+      if(currentId&&purposeOf(current())!==purposeOf(i))return askTransfer(current(),i);
       if(currentId)await replaceOne(i,'Achat modifié');
-      else await save([i,...state.items],'Achat ajouté au stock',()=>navigate('stock'));
+      else await save([i,...state.items],isPersonal(i)?'Ajouté à ma collection':'Achat ajouté au stock',()=>navigate(isPersonal(i)?'collection':'stock'));
     }else if(form.id==='sale-form'){
       const i=forms.readSale(form,current());
       if(form.dataset.proposal)return await sync.commit(form,i);
@@ -263,7 +288,7 @@ document.addEventListener('input',e=>{
   }
   if(n.form&&sheet.contains(n.form)){
     dirty=true;clearWarning();
-    if(n.form.id==='item-form')forms.updateItemMath(n.form);
+    if(n.form.id==='item-form')forms.updateItemMath(n.form,state.items,currentId);
     if(n.form.id==='sale-form')forms.updateSaleMath(n.form,current());
     if(n.form.id==='split-form')forms.updateShares(n.form,current());
   }

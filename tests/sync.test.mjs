@@ -7,7 +7,7 @@ import {saleForm,itemForm} from '../dist/forms.mjs';
 import {readEml,htmlToText,platformFrom} from '../dist/sync/mail.mjs';
 import {demoEvents,parseNotification,parseCsv,CSV_EXAMPLE,readFiles} from '../dist/sync/parser.mjs';
 import {emptyInbox,collect,decide,identify,waiting,candidates,score,advance,canAdvance,
-  applySuggestion,detachSale,backupV2,restoreSpace,reopen,validateInbox} from '../dist/sync/inbox.mjs';
+  applySuggestion,detachSale,backupSpace,restoreSpace,reopen,validateInbox} from '../dist/sync/inbox.mjs';
 import {listingNumber} from '../dist/sync/listings.mjs';
 import {hub,review,gmailSetup,sourceForm} from '../dist/sync/screens.mjs';
 
@@ -94,7 +94,7 @@ test('Démo et réel : cloisonnement des collectes et des sauvegardes, v1 conser
   const box=await ingest(events);
   await assert.rejects(collect(box,events,{space:'demo',source:'gmail'}));
   await assert.rejects(collect(box,events,{space:'live',source:'demo'}));
-  const saved=backupV2(data,'demo',box),restored=restoreSpace(saved,'demo');
+  const saved=backupSpace(data,'demo',box),restored=restoreSpace(saved,'demo');
   assert.deepEqual(restored.inbox,box);assert.deepEqual(restored.items,data);
   assert.throws(()=>restoreSpace(saved,'live'));
   assert.throws(()=>restoreSpace(saved.replace('VT-60336','<script>'),'demo'));

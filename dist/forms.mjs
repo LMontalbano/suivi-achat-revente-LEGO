@@ -1,5 +1,5 @@
 import {ART, STAGES, TYPES, ORIGINS, CONDITIONS, CHANNELS, localDate, cost, profit,
-  recordSale, validateItem, splitLot, uid, cents} from './ledger.mjs';
+  recordSale, validateItem, splitLot, uid, cents, isPersonal, purposeOf, transfer, PURPOSES} from './ledger.mjs';
 import {btn, icoBtn, art, icon, esc, money, decimal, fullDate, signed, rising, badge,
   channel, select, picturePicker, articleHeader, prettySpace, count} from './ui.mjs';
 
@@ -23,20 +23,34 @@ export function modal(title,body,space,back=''){
   return `<div class="sheet-head">${back?icoBtn(back,'left','Retour'):''}<h2 id="modal-heading">${title}</h2>${space==='demo'?'<span class="mini-demo">Démo</span>':''}${icoBtn('close','cross','Fermer')}</div>
     ${body}<div class="sheet-error" aria-live="assertive" hidden></div>`;
 }
-export function quickAdd(){
-  return `<div class="sheet-body option-list">${actionRow('new','Ajouter un achat','Set, lot, figurines ou pièces','add')}${actionRow('pick-sale','Noter une vente','Choisir un article en stock','tag')}${actionRow('sync','Synchronisation','Vinted et Leboncoin','sync')}</div>`;
+export function quickAdd(personal=false){
+  return `<div class="sheet-body option-list">${actionRow('new',personal?'Ajouter à ma collection':'Ajouter un achat','Revente ou collection personnelle',personal?'heart':'add')}${actionRow('pick-sale','Noter une vente','Choisir un article en stock','tag')}${actionRow('sync','Synchronisation','Vinted et Leboncoin','sync')}</div>`;
 }
-export function blank(){
-  return {id:uid(),name:'',ref:'',type:'Set',condition:'Occasion complète',art:'lot',photo:'',bought:localDate(),source:'Vinted',buy:null,incoming:0,extra:0,target:null,reserved:false,listed:[],place:'',note:'',lotName:'',lotId:'',sale:null};
+export function blank(purpose='resale'){
+  return {id:uid(),purpose,purposeHistory:[],name:'',ref:'',type:'Set',condition:'Occasion complète',art:'lot',photo:'',bought:localDate(),source:'Vinted',buy:null,incoming:0,extra:0,target:null,reserved:false,listed:[],place:'',note:'',lotName:'',lotId:'',sale:null};
 }
-export function itemForm(item,editing){
+function purposeChoice(i,editing,forceResale){
+  if(i.sale)return '';
+  const blocked=editing&&(i.listed.length||i.reserved);
+  if(forceResale)return '<p class="notice buy-lock">Ajout au stock pour une vente déjà réalisée. Renseigne le coût d’achat réel.</p>';
+  const option=(purpose,iconName)=>`<label>
+    <input type="radio" name="purpose" class="sr-only" value="${purpose}" ${purpose===purposeOf(i)?'checked':''} ${blocked&&purpose==='collection'?'disabled':''}>
+    <span>${icon(iconName,18)}${PURPOSES[purpose]}</span></label>`;
+  return `<fieldset class="purpose-pick"><legend>Destination de l’achat</legend>
+    <div>${option('resale','box')}${option('collection','heart')}</div>
+    ${blocked?'<p class="fine">Pour garder cet article, retire ses annonces et libère sa réservation, puis enregistre la fiche.</p>':
+      '<p class="fine" data-choice-copy aria-live="polite"></p>'}</fieldset>`;
+}
+export function itemForm(item,editing,forceResale=false){
   const i=item;
-  return `<form class="sheet-form" id="item-form">
+  return `<form class="sheet-form" id="item-form" data-editing="${editing?'yes':'no'}">
     <div class="sheet-body">
+      ${purposeChoice(i,editing,forceResale)}
       <div id="photo-fields">${picturePicker(i.art,i.photo)}</div>
       ${section('L’article',
         textInput('Nom *','name',i.name,'Ex. Le train de marchandises',100,true)+
         pair(textInput('Référence','ref',i.ref,'Ex. 60336',40),drop('Type','type',TYPES,i.type))+
+        '<p class="notice known-set" hidden data-known-set aria-live="polite"></p>'+
         drop('État','condition',CONDITIONS,i.condition)+
         textInput('Rangement','place',i.place,'Ex. Étagère 2, bac bleu',80)+
         (i.lotName?`<p class="fine">Issu du lot « ${esc(i.lotName)} ». Les coûts sont ceux de cette fiche uniquement.</p>`:''))}
@@ -46,14 +60,17 @@ export function itemForm(item,editing){
         pair(price('Port et protection','incoming',i.incoming),price('Autres coûts','extra',i.extra))+
         '<p class="fine">Dans « Autres coûts », ajoute les pièces manquantes, le nettoyage ou toute dépense liée à l’article.</p>'+
         '<div class="calc" id="buy-total"></div>')}
-      ${!i.sale?section('Mise en vente',price('Prix visé','target',i.target)+
+      ${!i.sale?`<fieldset id="resale-fields" ${isPersonal(i)?'hidden disabled':''}>`+section('Mise en vente',price('Prix visé','target',i.target)+
         `<fieldset class="check-group"><legend>Annonces déjà en ligne</legend><div class="checks">${CHANNELS.map(c=>`<label class="check-pill"><input name="listed" type="checkbox" value="${c}" ${i.listed.includes(c)?'checked':''}>${c}</label>`).join('')}</div>
         <p class="fine">Saisie manuelle. Aucune annonce n’est publiée depuis Briqéo.</p></fieldset>
-        <label class="toggle"><input type="checkbox" name="reserved" ${i.reserved?'checked':''}><span>Article réservé</span></label>`):''}
+        <label class="toggle"><input type="checkbox" name="reserved" ${i.reserved?'checked':''}><span>Article réservé</span></label>`)+'</fieldset>':''}
       ${section('Notes',`<label class="field"><textarea name="note" aria-label="Notes sur l’article" maxlength="1200" rows="3" placeholder="Boîte, notice, éléments à contrôler…">${esc(i.note)}</textarea></label>`)}
     </div>
-    ${foot(submit(editing?'Enregistrer les modifications':'Ajouter au stock'))}
+    ${foot(submit(editing?'Enregistrer les modifications':isPersonal(i)?'Ajouter à ma collection':'Ajouter au stock'))}
   </form>`;
+}
+function transferIfNeeded(item,to){
+  return purposeOf(item)===to?item:transfer(item,to);
 }
 function formCents(form,name,required=false){
   const node=form.elements.namedItem(name);
@@ -65,20 +82,45 @@ function formCents(form,name,required=false){
 }
 export function readItem(form,item,art,photo){
   const data=new FormData(form),value=k=>String(data.get(k)??'').trim();
-  return validateItem({...item,art,photo,name:value('name'),ref:value('ref'),place:value('place'),note:value('note'),
+  const to=value('purpose')||purposeOf(item);
+  const base=form.dataset.editing==='yes'?transferIfNeeded(item,to):{...item,purpose:to};
+  return validateItem({...base,art,photo,name:value('name'),ref:value('ref'),place:value('place'),note:value('note'),
     type:value('type'),source:value('source'),condition:value('condition'),bought:value('bought'),
     buy:formCents(form,'buy',true),incoming:formCents(form,'incoming'),extra:formCents(form,'extra'),
-    ...(!item.sale?{target:value('target')?formCents(form,'target'):null,reserved:data.has('reserved'),listed:data.getAll('listed')}:{})});
+    ...(!item.sale?isPersonal(base)?{target:null,reserved:false,listed:[],listingIds:undefined}:
+      {target:value('target')?formCents(form,'target'):null,reserved:data.has('reserved'),listed:data.getAll('listed')}:{})});
 }
-export function updateItemMath(form){
+export function updateItemMath(form,items=[],editingId=''){
+  const personal=form.elements.namedItem('purpose')?.value==='collection';
+  const resale=form.querySelector('#resale-fields');
+  if(resale){
+    resale.hidden=resale.disabled=personal;
+    const hint=form.querySelector('[data-choice-copy]');
+    if(hint)hint.textContent=personal?'Gardé pour toi. Hors stock et sans rappel de vente.':'Dans le stock, prêt à publier ou à réserver.';
+    if(form.dataset.editing!=='yes')form.querySelector('button[type="submit"]').textContent=personal?'Ajouter à ma collection':'Ajouter au stock';
+    const ref=form.elements.namedItem('ref').value.trim().toLowerCase();
+    const known=ref?items.filter(i=>i.id!==editingId&&isPersonal(i)&&i.ref.toLowerCase()===ref):[];
+    const help=form.querySelector('[data-known-set]');
+    help.hidden=!known.length;
+    help.textContent=known.length?'Déjà dans ta collection : '+count(known.length,'exemplaire')+(known[0].place?' · '+known[0].place:'')+'. Vérifie qu’il s’agit d’un autre achat.':'';
+  }
   const amount=key=>cents(form.elements.namedItem(key)?.value,true);
   const total=amount('buy')+amount('incoming')+amount('extra');
-  const target=form.elements.namedItem('target')?.value,gain=amount('target')-total;
+  const target=personal?'':form.elements.namedItem('target')?.value,gain=amount('target')-total;
   form.querySelector('#buy-total').innerHTML=Number.isFinite(total)?labeledPrice('Coût total',total)+(target&&Number.isFinite(gain)?labeledPrice('Gain visé avant frais de vente',gain,rising(gain)):''):'Vérifie les montants saisis.';
 }
-export function detail(i){
-  const s=i.sale, gross=s?s.price:0,net=profit(i);
-  const statusControls=!s?`<div class="inline-actions">
+function provenance(i,items){
+  const relatives=i.lotId?items.filter(x=>x.id!==i.id&&x.lotId===i.lotId):[];
+  const history=(i.purposeHistory||[]).slice().reverse();
+  return (relatives.length?section('Dans le même lot',`<div class="lot-links">${relatives.map(p=>
+    btn('detail',`<span>${esc(p.name)}<small>${p.sale?'Vendu':PURPOSES[purposeOf(p)]}</small></span><b>${money(cost(p))}</b>`,{val:p.id})).join('')}</div>`):'')+
+    (history.length?section('Changements de destination',`<div class="transfer-list">${history.map(e=>`<p>
+      <b>${e.to==='collection'?'Ajout à ma collection':'Passage en revente'}</b>
+      <small>${fullDate(e.on)}${e.target!==null?' · Ancien prix visé : '+money(e.target):''}</small></p>`).join('')}</div>`):'');
+}
+export function detail(i,items=[]){
+  const s=i.sale, gross=s?s.price:0,net=profit(i),personal=isPersonal(i);
+  const statusControls=personal?'<p class="notice kept-message">Cet article reste hors du stock. Pour le vendre, passe-le d’abord en revente.</p>':!s?`<div class="inline-actions">
     ${secondary('toggle-hold',i.reserved?'Libérer la réservation':'Réserver',i.id,'clock')}
     ${!i.listed.length?secondary('listing','Mise en ligne',i.id,'tag'):secondary('listing','Gérer les annonces',i.id,'tag')}
   </div>`:s.stage!=='paid'?`<div class="inline-actions">${s.stage==='ship'?primary('sent','Marquer expédié',i.id,'truck'):''}${secondary('paid','Marquer encaissé',i.id,'wallet')}</div>`:'';
@@ -88,11 +130,14 @@ export function detail(i){
     ${s?.remove.length?`<div class="notice warm"><b>Annonce à retirer sur ${s.remove.join(' et ')}</b><p>Retire-la sur la plateforme pour éviter une deuxième vente, puis confirme ici.</p>${btn('removed','C’est fait',{cls:'link',val:i.id,ico:'check'})}</div>`:''}
     ${i.listingIds?`<p class="fine listing-ids">${Object.entries(i.listingIds).map(([k,v])=>esc(k)+' n° '+esc(v)).join(' · ')}</p>`:''}
     ${statusControls}
+    ${!s&&!personal?(i.listed.length||i.reserved?'<p class="fine collection-block">Pour le garder dans ta collection, retire les annonces et libère toute réservation.</p>':
+      btn('move','Garder dans ma collection',{val:i.id,ico:'heart',cls:'link keep-link'})):''}
     ${s?section('Vente du '+fullDate(s.date),`<div class="ledger-lines">${labeledPrice('Prix de vente',gross)}${labeledPrice('Coût de l’article',-cost(i)||0)}${labeledPrice('Frais de vente',-s.fees||0)}${labeledPrice('Port et emballage',-s.shipping||0)}
       <div class="net-line"><strong>Bénéfice net</strong><strong class="${rising(net)}">${signed(net)}</strong></div></div>`)
       :i.target!==null?section('Prix de vente',`<div class="ledger-lines">${labeledPrice('Prix visé',i.target)}${labeledPrice('Gain visé avant frais de vente',i.target-cost(i),rising(i.target-cost(i)))}</div>`):''}
     ${section('Achat sur '+esc(i.source),`<div class="ledger-lines"><div><span>Date</span><b>${fullDate(i.bought)}</b></div>${labeledPrice('Prix d’achat',i.buy)}${labeledPrice('Port et protection',i.incoming)}${labeledPrice('Autres coûts',i.extra)}${labeledPrice('Coût total',cost(i))}</div>`)}
     ${i.place||i.lotName||i.note?section('Détails',`<div class="notes">${i.place?`<p>${icon('pin',17)} ${esc(i.place)}</p>`:''}${i.lotName?`<p>Lot : ${esc(i.lotName)}</p>`:''}${i.note?`<p class="lines">${esc(i.note)}</p>`:''}</div>`):''}
+    ${provenance(i,items)}
     <div class="option-list mini-options">
       ${s?btn('edit','Modifier l’achat',{val:i.id,ico:'edit'}):''}
       ${!s&&i.type==='Lot'&&!i.listed.length&&!i.reserved?btn('split','Diviser ce lot en plusieurs articles',{val:i.id,ico:'split'}):''}
@@ -102,7 +147,7 @@ export function detail(i){
       ${btn('delete','Supprimer la fiche',{val:i.id,cls:'danger',ico:'trash'})}
     </div>
   </div>`;
-  return display+foot(s?secondary('sale','Modifier la vente',i.id,'edit'):secondary('edit','Modifier',i.id,'edit')+primary('sale','Noter la vente',i.id,'tag'));
+  return display+foot(s?secondary('sale','Modifier la vente',i.id,'edit'):secondary('edit','Modifier',i.id,'edit')+(personal?primary('move','Passer en revente',i.id,'box'):primary('sale','Noter la vente',i.id,'tag')));
 }
 export function saleForm(i,suggestion=null){
   const s=suggestion||i.sale||{date:localDate(),price:i.target,channel:i.listed[0]||'Vinted',fees:0,shipping:0,stage:'ship'};
@@ -140,6 +185,7 @@ export function listingForm(i){
      </div>${foot(submit('Enregistrer'))}</form>`;
 }
 export function readListing(form,item){
+  if(isPersonal(item))throw new Error('Cet article appartient à ta collection.');
   const data=new FormData(form);
   const listed=data.getAll('listed');
   const listingIds=Object.fromEntries(CHANNELS.slice(0,2).filter(c=>listed.includes(c)&&data.get('listing-'+c)?.trim())
@@ -153,24 +199,25 @@ export function readListing(form,item){
 export function splitForm(item){
   return `<form id="split-form" class="sheet-form">
     <div class="sheet-body">${articleHeader(item)}
-    <p class="notice">Répartis les <b>${money(cost(item))}</b> entre les articles que tu revendras séparément. Mets 1 part partout pour un partage égal, ou 2 pour un set qui vaut le double.</p>
-    <div id="split-rows">${splitLine(1)}${splitLine(2)}</div>
+    <p class="notice">Répartis les <b>${money(cost(item))}</b> entre les articles. Tu peux en garder certains et revendre le reste. Mets 1 part partout pour un partage égal, ou 2 pour attribuer le double du coût.</p>
+    <div id="split-rows">${splitLine(1,purposeOf(item))}${splitLine(2,purposeOf(item))}</div>
     ${btn('add-line','Ajouter un article',{cls:'link',ico:'add'})}
     <div class="calc" id="split-math"></div>
     <p class="fine">Chaque article reprend la date, le rangement et les notes. Le prix visé et la photo du lot ne sont pas repris.</p>
     </div>${foot(submit('Vérifier la répartition'))}
   </form>`;
 }
-export function splitLine(n){
+export function splitLine(n,purpose='resale'){
   return `<div class="split-row"><div class="split-title"><strong>Article ${n}</strong>${icoBtn('remove-line','cross','Retirer cet article')}</div>
     ${textInput('Nom *','pieceName','','Ex. Le château',100,true)}
     <div class="three">${textInput('Référence','pieceRef','','Ex. 31120',40)}
     ${field('Parts',input('weight','1','type="number" step="1" min="1" max="10000" inputmode="numeric" required'))}<b class="part-price"></b></div>
+    ${drop('Destination','piecePurpose',PURPOSES,purpose)}
   </div>`;
 }
 export function shares(form,item){
-  const data=new FormData(form), names=data.getAll('pieceName'),refs=data.getAll('pieceRef'),weights=data.getAll('weight');
-  return splitLot(item,names.map((name,k)=>({name:name.trim(),ref:refs[k].trim(),weight:Number(weights[k])})));
+  const data=new FormData(form), names=data.getAll('pieceName'),refs=data.getAll('pieceRef'),weights=data.getAll('weight'),purposes=data.getAll('piecePurpose');
+  return splitLot(item,names.map((name,k)=>({name:name.trim(),ref:refs[k].trim(),weight:Number(weights[k]),purpose:purposes[k]})));
 }
 export function updateShares(form,item){
   const els=[...form.querySelectorAll('.split-row')];
@@ -182,7 +229,8 @@ export function updateShares(form,item){
     row.querySelector('[data-action="remove-line"]').disabled=els.length<=2;
   });
   form.querySelector('[data-action="add-line"]').disabled=els.length>=50;
-  form.querySelector('#split-math').textContent=error||count(pieces.length,'article')+' · '+money(cost(item))+' répartis';
+  const kept=pieces.filter(isPersonal).reduce((sum,i)=>sum+cost(i),0);
+  form.querySelector('#split-math').textContent=error||'Revente : '+money(cost(item)-kept)+' · Collection : '+money(kept);
 }
 export function workspace(space){
   return `<div class="sheet-body"><div class="option-list">
@@ -206,10 +254,11 @@ export function settings(space,items){
     <p class="fine">Briqéo est un outil indépendant, non affilié à LEGO, Vinted ou Leboncoin. Aucune connexion directe aux places de marché. Les prix de démonstration sont fictifs, les illustrations indicatives.</p></div>`;
 }
 export const formula=()=>`<div class="sheet-body explanatory">
-  <h3>Coût d’un article</h3><p>Prix d’achat + port et protection à l’achat + dépenses complémentaires. Le stock immobilisé est la somme de ces coûts pour tous les articles non vendus, réservations incluses.</p>
+  <h3>Coût d’un article</h3><p>Prix d’achat + port et protection à l’achat + dépenses complémentaires. Le stock immobilisé comprend uniquement les articles destinés à la revente, réservations incluses.</p>
+  <h3>Ma collection</h3><p>Le coût de tes pièces personnelles apparaît à part. Il ne s’agit pas de leur valeur de marché. Un transfert déplace le coût sans créer de nouvel achat ni affecter les bénéfices. Seule la vente effective d’une pièce passée en revente entre dans le résultat.</p>
   <h3>Bénéfice net</h3><p>Prix vendu − coût de l’article − frais de vente − port et emballage à ta charge. Les prix visés ne sont jamais comptés comme des ventes.</p>
   <div class="notice">Exemple : achat 28 €, port 3 €, vente 45 € et emballage 1 €. Le résultat est de <strong>13 €</strong>.</div>
-  <h3>Sur quelle période ?</h3><p>La date de vente détermine la période. Les ventes sont comptabilisées dès leur saisie, même si l’argent n’est pas encore encaissé. Le stock reste affiché à sa valeur actuelle.</p>
+  <h3>Sur quelle période ?</h3><p>Le résultat suit la date de vente, même avant encaissement. Les achats sont répartis selon leur date et leur destination initiale. Le stock et la collection correspondent aux articles détenus aujourd’hui.</p>
   <h3>Marge</h3><p>Bénéfice net divisé par le chiffre d’affaires, exprimé en pourcentage. Les calculs sont hors impôts et cotisations et n’incluent que les frais saisis.</p></div>`;
 export const install=()=>`<div class="sheet-body explanatory">
   <h3>Sur Android</h3><p>Ouvre ce lien dans Chrome. Dans le menu ⋮, choisis « Ajouter à l’écran d’accueil », puis accepte la création du raccourci ou l’installation proposée.</p>

@@ -17,9 +17,9 @@ test('Prix français, espace de milliers, point et centimes exacts',()=>{
   for(const invalid of ['-2','1e9','9,000','-0.01','1,2.4','12 34','un euro','','10000000'])assert.ok(Number.isNaN(cents(invalid)));
   assert.equal(cents('',true),0);
 });
-test('22 fiches, inventaire et ventes de la période, sans compter deux fois une double annonce',()=>{
+test('25 fiches dont 3 personnelles, inventaire et ventes de la période, sans compter deux fois une double annonce',()=>{
   const s=summary(data,'30d',today);
-  assert.equal(data.length,22);assert.equal(s.stock.length,9);assert.equal(s.sales.length,10);
+  assert.equal(data.length,25);assert.equal(s.collection.length,3);assert.equal(s.collected,4508);assert.equal(s.stock.length,9);assert.equal(s.sales.length,10);
   assert.deepEqual(s.stockCounts,{listed:6,ready:2,hold:1});
   assert.equal(s.tied,39298);assert.equal(s.net,22250);assert.equal(s.revenue,65970);
   assert.equal(s.revenue-s.fees-s.costSold,s.net);assert.equal(summary(data,'all',today).sales.length,13);
@@ -90,8 +90,8 @@ test('Neutralisation du HTML et des formules CSV, conservation des guillemets',(
   }
   const out=csv([unsafe]);assert.ok(out.startsWith('\uFEFF'));assert.ok(out.includes("'=1+2;"));assert.ok(out.includes("'@x"));assert.ok(out.includes("'+"+'33'));assert.ok(out.includes('""test""'));
 });
-test('Les quatre écrans rendent l’état plein ou vide sans erreur',()=>{
-  for(const tab of ['home','stock','sales','report']){
+test('Les cinq écrans rendent l’état plein ou vide sans erreur',()=>{
+  for(const tab of ['home','stock','collection','sales','report']){
     for(const items of [[],data]){
       const html=mainPage({...makeState(tab),items});assert.match(html,/<h1>/);assert.doesNotMatch(html,/undefined|NaN|Infinity/);
     }

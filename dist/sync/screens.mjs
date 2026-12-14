@@ -1,7 +1,7 @@
-import {cost,STAGES} from '../ledger.mjs';
+import {cost,STAGES,isPersonal,matches as matchesText} from '../ledger.mjs';
 import {btn,icon,art,esc,channel,count,money,fullDate,select} from '../ui.mjs';
 import {primary,secondary} from '../forms.mjs';
-import {waiting,candidates,canAdvance} from './inbox.mjs';
+import {waiting,candidates,canAdvance,score} from './inbox.mjs';
 import {platforms} from './parser.mjs';
 
 const labels={buy:'Achat',sale:'Vente',update:'Suivi',cancel:'Annulation ou retour'};
@@ -139,14 +139,22 @@ export function archived(row,items){
 }
 export function pickCandidates(row,items,q=''){
   const all=candidates(row,items,q);
-  if(!all.length)return `<p class="fine">${q?'Aucun résultat.':'Aucune fiche compatible. Vérifie la plateforme et les articles déjà vendus.'}</p>`;
+  // A personal piece is never an ordinary sale candidate. Surface it only
+  // for an explicit lookup or a positive match, with a separate transfer.
+  const held=row.kind==='sale'&&!row.itemId&&!row.conflict?
+    items.filter(i=>isPersonal(i)&&(q.trim()?matchesText(i,q):score(row,i)>0)).slice(0,8):[];
+  const move=held.length?`<div class="sync-kept"><b>Dans ma collection</b>
+    <p class="fine">Pour associer une pièce personnelle, passe-la d’abord en revente. Ce n’est pas encore une vente.</p>
+    ${held.map(i=>btn('sync-release',`<span>${esc(i.name)}<small>${esc([i.ref?'#'+i.ref:'',i.place,money(cost(i))].filter(Boolean).join(' · '))}</small></span>
+    <strong>Passer en revente</strong>`,{val:i.id})).join('')}</div>`:'';
+  if(!all.length)return move||`<p class="fine">${q?'Aucun résultat.':'Aucune fiche compatible. Vérifie la plateforme et les articles déjà vendus.'}</p>`;
   const display=all.slice(0,40);
-  return display.map(({item:i,score})=>{
+  return move+display.map(({item:i,score})=>{
     const existing=row.kind==='buy'||i.sale;
     const review=row.conflict||row.kind==='cancel'||row.itemId&&!i.sale;
     const action=review?'detail':canAdvance(row,i)?'sync-advance':existing?'sync-link':'sync-sell';
     const label=review?'Consulter':action==='sync-advance'?'Mettre à jour':existing?'Déjà noté':'Associer';
-    const details=[i.ref?'#'+i.ref:'',i.sale?'Vendu · '+money(i.sale.price):'Coût '+money(cost(i)),i.place].filter(Boolean).join(' · ');
+    const details=[isPersonal(i)?'Ma collection':'',i.ref?'#'+i.ref:'',i.sale?'Vendu · '+money(i.sale.price):'Coût '+money(cost(i)),i.place].filter(Boolean).join(' · ');
     return btn(action,`${art(i)}<span class="row-copy"><b>${esc(i.name)}</b><small>${esc(details)}</small>
       ${score?`<small class="gain">${score>=100?'N° d’annonce identique':'Correspondance possible'}</small>`:''}</span>
       <span class="sync-target">${label}</span>`,{cls:'pick-row sync-pick',val:i.id});
